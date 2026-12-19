@@ -52,7 +52,39 @@ Schedule is same-day 24-hour PKT, and budget is in USD, matching the web
 application. Status is set to Open and the owner is derived from the
 authenticated student account. The response is the serialized request (201).
 
+## Proposal API
+
 Unverified scholars may browse open learning requests, matching the web
-listing behavior. Proposal submission, scholar verification uploads,
-award, notifications, payments and conversations are not implemented by
-these endpoints. Never treat browse access as permission to submit proposals.
+listing behavior. Only verified scholars (both is_verified and approved
+verification_status on TutorProfile) may submit proposals.
+
+| Method | URL | Access |
+| --- | --- | --- |
+| GET | /api/v1/learning/requests/{id}/proposals/ | Owning student sees all submitted proposals; scholars see only their own |
+| POST | /api/v1/learning/requests/{id}/proposals/ | Verified scholars, open requests from active, unbanned students only |
+| GET | /api/v1/learning/proposals/ | Scholars see their own proposals, including those for no-longer-open requests |
+
+Lists use the same pagination as requests. New proposals start Pending,
+with the authenticated scholar and URL-selected request assigned by the
+server. Duplicate applications return HTTP 409. Rates must be positive
+USD amounts with at most two decimal places. Names are displayed without
+private contact information. No rating is fabricated for mobile proposals.
+
+Example proposal request:
+
+```json
+{
+  "hourly_rate": "12.50",
+  "proposal_text": "I can teach beginner Tajweed.",
+  "availability": "Weekday evenings"
+}
+```
+
+A successful submission returns HTTP 201 and the proposal. The request
+remains Open and its proposal_count increases. Only the local development
+settings enable these endpoints. Automated tests simulate verified scholars
+in the temporary test database; real scholars must pass verification.
+
+Scholar verification uploads, proposal awarding, notifications, wallets,
+escrow and conversations are not implemented by these endpoints. Awarding
+must preserve the existing web application's wallet and escrow requirements.
