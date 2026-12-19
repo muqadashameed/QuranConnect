@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../auth/auth_api.dart';
 import '../learning/learning_api.dart';
 import '../theme.dart';
+import '../verification/verification_api.dart';
+import 'verification.dart';
 import 'dashboard.dart';
 import 'learning_requests.dart';
 import 'proposals.dart';
@@ -16,12 +18,14 @@ class AccountScreen extends StatefulWidget {
     required this.learningApi,
     required this.session,
     required this.signedOutBuilder,
+    this.verificationApi = const DjangoVerificationApi(),
   });
 
   final AuthApi api;
   final LearningApi learningApi;
   final AuthSession session;
   final WidgetBuilder signedOutBuilder;
+  final VerificationApi verificationApi;
 
   @override
   State<AccountScreen> createState() => _AccountScreenState();
@@ -113,7 +117,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
   }
 
   Future<void> _refreshNotifications() async {
-    if (_account.role != 'student' || _leaving) return;
+    if (_leaving) return;
     final version = ++_notificationRefreshVersion;
     try {
       final inbox = await widget.learningApi.listNotifications(widget.session.token);
@@ -136,6 +140,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
         api: widget.learningApi,
         token: widget.session.token,
         onUnauthorized: _leave,
+        onVerification: _account.role == 'tutor' ? _openVerification : null,
       )),
     );
     if (mounted) await _refreshNotifications();
@@ -167,6 +172,21 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
       ],
     ),
   );
+
+  Future<void> _openVerification() async {
+    if (_leaving || _account.role != 'tutor') return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => VerificationScreen(
+        api: widget.verificationApi,
+        token: widget.session.token,
+        onUnauthorized: _leave,
+      )),
+    );
+    if (mounted && !_leaving) {
+      await _refresh();
+      await _refreshNotifications();
+    }
+  }
 
   void _openProposals() {
     Navigator.of(context).push<void>(
@@ -219,6 +239,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
               openJobs: () => _selectTab(1),
               openProposals: _openProposals,
               openProfile: () => _selectTab(3),
+              openVerification: _openVerification,
               openModule: _openModule,
             )
           : StudentDashboard(
@@ -230,7 +251,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
     return Scaffold(
       appBar: AppBar(
         title: Text(title),
-        actions: [if (!scholar) _notificationsButton()],
+        actions: [_notificationsButton()],
       ),
       body: SafeArea(child: body),
       bottomNavigationBar: NavigationBar(
@@ -328,7 +349,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
         _detail('Email address', _account.email),
         if (scholar) ...[
           const SizedBox(height: 24),
-          ScholarVerificationStatus(account: _account),
+          ScholarVerificationStatus(account: _account, onProfile: _openVerification),
         ],
         const SizedBox(height: 24),
         if (_error != null) ...[

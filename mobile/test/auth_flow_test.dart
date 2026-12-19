@@ -548,13 +548,13 @@ void main() {
     expect(find.byKey(const Key('notifications-error')), findsNothing);
   });
 
-  testWidgets('Scholar dashboard does not show the student notification bell', (tester) async {
+  testWidgets('Scholar dashboard shows verification notifications', (tester) async {
     final learning = _FakeLearningApi();
     await tester.pumpWidget(QuranConnectApp(
       api: _FakeAuthApi(currentAccount: _approvedScholar), learningApi: learning,
     ));
     await _enterSignIn(tester);
-    expect(find.byKey(const Key('notifications-button')), findsNothing);
-    expect(learning.notificationsFetchCount, 0);
+    expect(find.byKey(const Key('notifications-button')), findsOneWidget);
+    expect(learning.notificationsFetchCount, greaterThan(0));
   });
 }

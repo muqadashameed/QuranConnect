@@ -11,11 +11,13 @@ class NotificationsScreen extends StatefulWidget {
     required this.api,
     required this.token,
     required this.onUnauthorized,
+    this.onVerification,
   });
 
   final LearningApi api;
   final String token;
   final VoidCallback onUnauthorized;
+  final Future<void> Function()? onVerification;
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -99,6 +101,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             onUnauthorized: widget.onUnauthorized,
           )),
         );
+      } else if (item.type == 'verification') {
+        await widget.onVerification?.call();
       }
     } on AuthException catch (error) {
       _handleError(error);
@@ -230,6 +234,9 @@ class _NotificationCard extends StatelessWidget {
                       const SizedBox(height: 8),
                       const Text('View received proposals',
                         style: TextStyle(color: quranBlue, fontWeight: FontWeight.w700)),
+                    ] else if (item.type == 'verification') ...[
+                      const SizedBox(height: 8),
+                      const Text('View verification', style: TextStyle(color: quranBlue, fontWeight: FontWeight.w700)),
                     ] else if (!item.isRead) ...[
                       const SizedBox(height: 8),
                       const Text('Mark as read', style: TextStyle(color: quranBlue)),

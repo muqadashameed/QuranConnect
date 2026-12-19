@@ -94,6 +94,7 @@ class ScholarDashboard extends StatelessWidget {
     required this.openJobs,
     required this.openProposals,
     required this.openProfile,
+    required this.openVerification,
     required this.openModule,
   });
 
@@ -101,6 +102,7 @@ class ScholarDashboard extends StatelessWidget {
   final VoidCallback openJobs;
   final VoidCallback openProposals;
   final VoidCallback openProfile;
+  final VoidCallback openVerification;
   final OpenModule openModule;
 
   @override
@@ -113,7 +115,7 @@ class ScholarDashboard extends StatelessWidget {
         const SizedBox(height: 16),
         ScholarVerificationStatus(
           account: account,
-          onProfile: openProfile,
+          onProfile: openVerification,
         ),
         const SizedBox(height: 24),
         const _SectionTitle('Teaching opportunities'),
@@ -199,8 +201,7 @@ class ScholarVerificationStatus extends StatelessWidget {
     if (account.verificationStatus == 'rejected') {
       return 'Your qualifications need further review before you can teach.';
     }
-    return 'Scholar verification must be completed before teaching. '
-        'Document submission will be connected in a later mobile build.';
+    return 'Submit your qualifications and documents for admin review before teaching.';
   }
 
   @override
@@ -241,8 +242,9 @@ class ScholarVerificationStatus extends StatelessWidget {
           if (onProfile != null) ...[
             const SizedBox(height: 8),
             TextButton(
+              key: const Key('open-verification'),
               onPressed: onProfile,
-              child: const Text('View account status'),
+              child: const Text('View verification'),
             ),
           ],
         ],
