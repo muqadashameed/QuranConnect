@@ -1,4 +1,4 @@
-"""Local authentication-only development settings. Never deploy these settings."""
+"""Local mobile development settings. Never deploy these settings."""
 
 import os
 from pathlib import Path
@@ -15,6 +15,7 @@ INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "apps.users.apps.UsersConfig",
+    "apps.bookings.apps.BookingsConfig",
     "rest_framework",
     "rest_framework.authtoken",
     "apps.mobile_api.apps.MobileApiConfig",
