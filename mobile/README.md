@@ -42,17 +42,32 @@ flutter run --dart-define=QURANCONNECT_API_BASE_URL=https://your-api.example/api
 - Role-specific student and scholar dashboards with Home, Requests/Jobs, Messages and Profile navigation
 - Live account status, scholar verification status, refresh and sign-out
 - Connected learning request lists, two-step student posting, pagination and request details; scholars browse open jobs
-- Clearly marked module previews for proposals, scholar search, AI tutor, recitation, messages and wallet
+- Verified scholar proposal submission, received proposal review for the owning student, and a paginated My proposals screen
+- Clearly marked module previews for scholar search, AI tutor, recitation, messages and wallet
 
 The token is held only in memory. Restarting the app requires signing in again.
-Secure persistent session storage, scholar document verification, proposal submission and awarding, messaging, wallet and AI services are subsequent milestones. The dashboard navigation follows the approved FYP student request / scholar proposal workflow; no placeholder module displays fabricated backend data. The isolated
+Secure persistent session storage, scholar document verification, proposal awarding, messaging, wallet and AI services are subsequent milestones. The dashboard navigation follows the approved FYP student request / scholar proposal workflow; no placeholder module displays fabricated backend data. The isolated
 backend and local HTTP connection are not production deployments.
 
 ## Code organization
 
 - `lib/api/`: shared JSON networking and error handling
 - `lib/auth/`: authentication models and calls
-- `lib/learning/`: typed learning request models and calls
+- `lib/learning/`: typed learning request and proposal models and calls
 - `lib/screens/`: onboarding, authentication and signed-in account
 - `lib/theme.dart`: shared QuranConnect visual theme
 - `test/`: widget and API contract tests
+
+## Testing the proposal flow
+
+Use the isolated mobile development database and disposable student and scholar
+accounts. Students post a request and open its **Review proposals** screen.
+Scholars browse **Active jobs**, open a request and select **View or submit
+proposal**. Only approved, verified scholars can submit; unverified accounts
+can browse. The scholar's **My proposals** dashboard tile shows submission
+status even after a request is no longer open. The server prevents duplicate
+submissions and enforces account ownership.
+
+Document verification and awarding are separate milestones. No money is
+deducted on proposal submission, and no award control is displayed until the
+wallet and escrow implementation is available.

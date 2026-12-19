@@ -134,6 +134,48 @@ Future<void> _enterSignIn(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+const _approvedScholar = Account(
+  id: 2,
+  username: 'scholar',
+  firstName: 'Test',
+  lastName: 'Scholar',
+  email: 'scholar@example.com',
+  role: 'tutor',
+  requiresVerification: false,
+  verificationStatus: 'approved',
+);
+
+LearningRequest _proposalJob() => LearningRequest(
+  id: 7,
+  title: 'Learn Tajweed',
+  course: 'Tajweed',
+  description: 'Practice recitation',
+  preferredGender: 'Any',
+  budget: r'$10.00 - $20.00',
+  schedule: '17:00 - 18:00 (PKT)',
+  duration: 'To be discussed',
+  status: 'Open',
+  createdAt: DateTime(2026, 12, 19),
+  proposalCount: 0,
+);
+
+Future<void> _tapVisible(WidgetTester tester, String key) async {
+  final finder = find.byKey(Key(key));
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder.hitTestable());
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openRequestProposals(WidgetTester tester) async {
+  await _enterSignIn(tester);
+  await _tapVisible(tester, 'nav-requests');
+  await _tapVisible(tester, 'learning-request-7');
+  await tester.drag(find.byType(ListView).last, const Offset(0, -300));
+  await tester.pumpAndSettle();
+  await _tapVisible(tester, 'request-proposals');
+}
+
 void main() {
   testWidgets('Student registration submits details and opens sign-in', (tester) async {
     final api = _FakeAuthApi();
@@ -311,5 +353,100 @@ void main() {
     expect(find.text('Invalid credentials.'), findsOneWidget);
     expect(find.byKey(const Key('auth-submit')), findsOneWidget);
     expect(find.text('Student account'), findsNothing);
+  });
+
+  testWidgets('Verified scholar submits a proposal and tracks it from home', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final auth = _FakeAuthApi(currentAccount: _approvedScholar);
+    final learning = _FakeLearningApi()..requests.add(_proposalJob());
+    await tester.pumpWidget(QuranConnectApp(api: auth, learningApi: learning));
+    await _openRequestProposals(tester);
+    await _tapVisible(tester, 'proposal-create');
+
+    await tester.enterText(find.byKey(const Key('proposal-rate')), '12.50');
+    await tester.enterText(find.byKey(const Key('proposal-message')), 'I teach beginner Tajweed.');
+    await tester.enterText(find.byKey(const Key('proposal-availability')), 'Weekday evenings');
+    await _tapVisible(tester, 'proposal-submit');
+    expect(learning.lastProposalDraft?.hourlyRate, '12.50');
+    expect(learning.lastProposalDraft?.proposalText, 'I teach beginner Tajweed.');
+    expect(find.text('Pending'), findsOneWidget);
+    expect(find.byKey(const Key('proposal-create')), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await _tapVisible(tester, 'nav-home');
+    await _tapVisible(tester, 'scholar-proposals');
+    expect(find.text('My proposals'), findsOneWidget);
+    expect(find.text('Learn Tajweed'), findsOneWidget);
+    expect(find.text('Pending'), findsOneWidget);
+  });
+
+  testWidgets('Unverified scholar cannot open the proposal form', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final auth = _FakeAuthApi(currentAccount: const Account(
+      id: 2, username: 'scholar', firstName: 'Test', lastName: 'Scholar',
+      email: 'scholar@example.com', role: 'tutor',
+      requiresVerification: true, verificationStatus: 'unverified',
+    ));
+    final learning = _FakeLearningApi()..requests.add(_proposalJob());
+    await tester.pumpWidget(QuranConnectApp(api: auth, learningApi: learning));
+    await _openRequestProposals(tester);
+    expect(find.byKey(const Key('proposal-verification-required')), findsOneWidget);
+    expect(find.byKey(const Key('proposal-create')), findsNothing);
+  });
+
+  testWidgets('Student reviews received proposals without award or submit controls', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final learning = _FakeLearningApi()..requests.add(_proposalJob());
+    learning.proposals.add(Proposal(
+      id: 101, jobId: 7, jobTitle: 'Learn Tajweed', jobStatus: 'Open',
+      scholarName: 'Test Scholar', hourlyRate: '12.50',
+      proposalText: 'I teach beginner Tajweed.', availability: 'Weekday evenings',
+      status: 'Pending', createdAt: DateTime(2026, 12, 19),
+    ));
+    await tester.pumpWidget(QuranConnectApp(api: _FakeAuthApi(), learningApi: learning));
+    await _openRequestProposals(tester);
+    expect(find.text('Received proposals'), findsOneWidget);
+    expect(find.text('Test Scholar'), findsOneWidget);
+    expect(find.text('12.50 USD / hour'), findsOneWidget);
+    expect(find.text('Pending'), findsOneWidget);
+    expect(find.byKey(const Key('proposal-create')), findsNothing);
+    expect(find.text('Award proposal'), findsNothing);
+  });
+
+  testWidgets('Proposal form validates the hourly rate before submission', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final auth = _FakeAuthApi(currentAccount: _approvedScholar);
+    final learning = _FakeLearningApi()..requests.add(_proposalJob());
+    await tester.pumpWidget(QuranConnectApp(api: auth, learningApi: learning));
+    await _openRequestProposals(tester);
+    await _tapVisible(tester, 'proposal-create');
+    await tester.enterText(find.byKey(const Key('proposal-rate')), '0');
+    await tester.enterText(find.byKey(const Key('proposal-message')), 'I can help.');
+    await _tapVisible(tester, 'proposal-submit');
+    expect(find.text('Enter a positive USD amount with up to two decimal places'), findsOneWidget);
+    expect(learning.lastProposalDraft, isNull);
+  });
+
+  testWidgets('A duplicate proposal conflict is shown and disables resubmission', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final auth = _FakeAuthApi(currentAccount: _approvedScholar);
+    final learning = _FakeLearningApi()
+      ..requests.add(_proposalJob())
+      ..proposalError = const AuthException('Conflict', statusCode: 409);
+    await tester.pumpWidget(QuranConnectApp(api: auth, learningApi: learning));
+    await _openRequestProposals(tester);
+    await _tapVisible(tester, 'proposal-create');
+    await tester.enterText(find.byKey(const Key('proposal-rate')), '12.50');
+    await tester.enterText(find.byKey(const Key('proposal-message')), 'I can help.');
+    await _tapVisible(tester, 'proposal-submit');
+    expect(find.byKey(const Key('proposal-form-error')), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('proposal-submit'))).onPressed, isNull);
   });
 }

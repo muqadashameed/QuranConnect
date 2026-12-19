@@ -24,6 +24,25 @@ const draft = LearningRequestDraft(
   budgetMin: '10.00', budgetMax: '20.00',
 );
 
+const proposalData = {
+  'id': 11,
+  'job_id': 7,
+  'job_title': 'Learn Tajweed',
+  'job_status': 'Open',
+  'scholar_name': 'Test Scholar',
+  'hourly_rate': '12.50',
+  'proposal_text': 'I can teach beginner Tajweed.',
+  'availability': 'Weekday evenings',
+  'status': 'Pending',
+  'created_at': '2026-12-19T12:00:00Z',
+};
+
+const proposalDraft = ProposalDraft(
+  hourlyRate: '12.50',
+  proposalText: 'I can teach beginner Tajweed.',
+  availability: 'Weekday evenings',
+);
+
 void main() {
   const base = 'https://example.invalid/api/v1/auth/';
 
@@ -84,5 +103,87 @@ void main() {
     );
     await expectLater(api.createRequest('fake-token', draft),
       throwsA(isA<AuthException>().having((e) => e.statusCode, 'status', 403)));
+  });
+
+  test('Request proposals use the nested authenticated endpoint', () async {
+    final api = DjangoLearningApi(
+      baseUrl: base,
+      transport: (method, uri, headers, body) async {
+        expect(method, 'GET');
+        expect(uri.path, '/api/v1/learning/requests/7/proposals/');
+        expect(uri.queryParameters['page'], '2');
+        expect(headers['Authorization'], 'Token fake-token');
+        expect(body, isNull);
+        return AuthResponse(200, jsonEncode({
+          'count': 21, 'next': null, 'previous': 'unused', 'results': [proposalData],
+        }));
+      },
+    );
+    final result = await api.listProposals('fake-token', requestId: 7, page: 2);
+    expect(result.proposals.single.scholarName, 'Test Scholar');
+    expect(result.proposals.single.status, 'Pending');
+    expect(result.count, 21);
+    expect(result.hasNext, isFalse);
+  });
+
+  test('My proposals use the scholar-specific list and ignore external next URLs', () async {
+    final api = DjangoLearningApi(
+      baseUrl: base,
+      transport: (_, uri, headers, _) async {
+        expect(uri.path, '/api/v1/learning/proposals/');
+        expect(uri.queryParameters['page'], '1');
+        expect(uri.host, 'example.invalid');
+        expect(headers['Authorization'], 'Token fake-token');
+        return AuthResponse(200, jsonEncode({
+          'count': 21, 'next': 'https://untrusted.invalid/', 'results': [proposalData],
+        }));
+      },
+    );
+    final result = await api.listProposals('fake-token');
+    expect(result.hasNext, isTrue);
+    expect(result.proposals.single.jobId, 7);
+  });
+
+  test('Proposal submission sends only editable fields and parses server status', () async {
+    final api = DjangoLearningApi(
+      baseUrl: base,
+      transport: (method, uri, headers, body) async {
+        expect(method, 'POST');
+        expect(uri.path, '/api/v1/learning/requests/7/proposals/');
+        expect(headers['Authorization'], 'Token fake-token');
+        expect(jsonDecode(body!), {
+          'hourly_rate': '12.50',
+          'proposal_text': 'I can teach beginner Tajweed.',
+          'availability': 'Weekday evenings',
+        });
+        return AuthResponse(201, jsonEncode(proposalData));
+      },
+    );
+    expect((await api.createProposal('fake-token', 7, proposalDraft)).id, 11);
+  });
+
+  test('Duplicate submission keeps the server conflict status', () async {
+    final api = DjangoLearningApi(
+      baseUrl: base,
+      transport: (_, _, _, _) async => const AuthResponse(409, '{"detail":"Duplicate"}'),
+    );
+    await expectLater(
+      api.createProposal('fake-token', 7, proposalDraft),
+      throwsA(isA<AuthException>().having((error) => error.statusCode, 'status', 409)),
+    );
+  });
+
+  test('Proposal validation errors retain the field label', () async {
+    final api = DjangoLearningApi(
+      baseUrl: base,
+      transport: (_, _, _, _) async =>
+          const AuthResponse(400, '{"hourly_rate":["Enter a positive amount."]}'),
+    );
+    await expectLater(
+      api.createProposal('fake-token', 7, proposalDraft),
+      throwsA(isA<AuthException>().having(
+        (error) => error.message, 'message', 'Hourly rate: Enter a positive amount.',
+      )),
+    );
   });
 }
