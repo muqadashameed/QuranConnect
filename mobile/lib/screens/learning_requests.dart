@@ -338,8 +338,11 @@ class _LearningRequestDetailScreenState extends State<LearningRequestDetailScree
       if (mounted) setState(() => _request = request);
     } on AuthException catch (error) {
       if (!mounted) return;
-      if (error.statusCode == 401) widget.onUnauthorized();
-      else setState(() => _error = error.message);
+      if (error.statusCode == 401) {
+        widget.onUnauthorized();
+      } else {
+        setState(() => _error = error.message);
+      }
     }
   }
 
