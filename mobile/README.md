@@ -34,16 +34,17 @@ simulator verification. The release client requires an HTTPS endpoint:
 flutter run --dart-define=QURANCONNECT_API_BASE_URL=https://your-api.example/api/v1/auth/
 ```
 
-## Authentication scope
+## Authentication and dashboard scope
 
 - Welcome and student/scholar selection
 - Registration against Django and server-side validation
 - Username/password sign-in and 24-hour token sessions
-- Account status, scholar verification status and sign-out
+- Role-specific student and scholar dashboards with Home, Requests/Jobs, Messages and Profile navigation
+- Live account status, scholar verification status, refresh and sign-out
+- Clearly marked module previews for learning requests, proposals, scholar search, AI tutor, recitation, messages and wallet
 
 The token is held only in memory. Restarting the app requires signing in again.
-Secure persistent session storage, complete dashboards, scholar verification,
-bookings, messaging and AI features are subsequent milestones. The isolated
+Secure persistent session storage, scholar document verification, live learning requests and proposals, messaging, wallet and AI services are subsequent milestones. The dashboard navigation follows the approved FYP student request / scholar proposal workflow; no placeholder module displays fabricated backend data. The isolated
 backend and local HTTP connection are not production deployments.
 
 ## Code organization

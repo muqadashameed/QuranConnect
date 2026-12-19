@@ -4,13 +4,15 @@ import 'package:quranconnect/auth/auth_api.dart';
 import 'package:quranconnect/main.dart';
 
 class _FakeAuthApi implements AuthApi {
-  _FakeAuthApi({this.rejectLogin = false});
+  _FakeAuthApi({this.rejectLogin = false, this.currentAccount = studentAccount});
+  Account currentAccount;
+  int refreshCount = 0;
   final bool rejectLogin;
   String? signedInUsername;
   bool signedOut = false;
   Registration? registered;
 
-  static const account = Account(
+  static const studentAccount = Account(
     id: 1,
     username: 'learner',
     firstName: 'Test',
@@ -23,7 +25,7 @@ class _FakeAuthApi implements AuthApi {
   @override
   Future<Account> register(Registration registration) async {
     registered = registration;
-    return account;
+    return currentAccount;
   }
 
   @override
@@ -31,14 +33,17 @@ class _FakeAuthApi implements AuthApi {
     signedInUsername = username;
     if (rejectLogin) throw const AuthException('Invalid credentials.', statusCode: 401);
     return AuthSession(
-      account: account,
+      account: currentAccount,
       token: 'fake-test-token',
       expiresAt: DateTime.now().add(const Duration(hours: 1)),
     );
   }
 
   @override
-  Future<Account> me(String token) async => account;
+  Future<Account> me(String token) async {
+    refreshCount++;
+    return currentAccount;
+  }
 
   @override
   Future<void> logout(String token) async {
@@ -102,12 +107,77 @@ void main() {
     await _enterSignIn(tester);
     expect(api.signedInUsername, 'learner');
     expect(find.text('Student account'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('nav-profile')));
+    await tester.pumpAndSettle();
     final logout = find.byKey(const Key('account-logout'));
     await tester.ensureVisible(logout);
     await tester.tap(logout);
     await tester.pumpAndSettle();
     expect(api.signedOut, isTrue);
     expect(find.byKey(const Key('welcome-signin')), findsOneWidget);
+  });
+
+  testWidgets('Student home opens learning requests and messages', (tester) async {
+    final api = _FakeAuthApi();
+    await tester.pumpWidget(QuranConnectApp(api: api));
+    await _enterSignIn(tester);
+    expect(find.byKey(const Key('student-dashboard')), findsOneWidget);
+    expect(find.byKey(const Key('scholar-dashboard')), findsNothing);
+
+    final requests = find.byKey(const Key('student-requests'));
+    await tester.ensureVisible(requests);
+    await tester.tap(requests);
+    await tester.pumpAndSettle();
+    expect(find.text('Learning requests'), findsOneWidget);
+    expect(find.text('Not connected yet'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('nav-messages')));
+    await tester.pumpAndSettle();
+    expect(find.text('Not connected yet'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('nav-home')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('student-dashboard')), findsOneWidget);
+  });
+
+  testWidgets('Scholar home opens active jobs and shows real verification status', (tester) async {
+    final api = _FakeAuthApi(currentAccount: const Account(
+      id: 2,
+      username: 'scholar',
+      firstName: 'Test',
+      lastName: 'Scholar',
+      email: 'scholar@example.com',
+      role: 'tutor',
+      requiresVerification: true,
+      verificationStatus: 'unverified',
+    ));
+    await tester.pumpWidget(QuranConnectApp(api: api));
+    await _enterSignIn(tester);
+    expect(find.byKey(const Key('scholar-dashboard')), findsOneWidget);
+    expect(find.byKey(const Key('student-dashboard')), findsNothing);
+    expect(find.text('Verification required'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('nav-requests')));
+    await tester.pumpAndSettle();
+    expect(find.text('Active jobs'), findsOneWidget);
+    expect(find.text('Not connected yet'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('nav-profile')));
+    await tester.pumpAndSettle();
+    expect(find.text('Verification required'), findsOneWidget);
+    api.currentAccount = const Account(
+      id: 2,
+      username: 'scholar',
+      firstName: 'Test',
+      lastName: 'Scholar',
+      email: 'scholar@example.com',
+      role: 'tutor',
+      requiresVerification: false,
+      verificationStatus: 'approved',
+    );
+    final refresh = find.byKey(const Key('account-refresh'));
+    await tester.ensureVisible(refresh);
+    await tester.tap(refresh);
+    await tester.pumpAndSettle();
+    expect(api.refreshCount, 1);
+    expect(find.text('Verified scholar'), findsOneWidget);
   });
 
   testWidgets('Invalid login stays on the sign-in form', (tester) async {
