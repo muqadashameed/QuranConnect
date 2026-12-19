@@ -10,3 +10,4 @@ backend/requirements_backup.txt
 backend/apps/ai_tutor/chroma_db/
 *.sqlite3
 staticfiles/
+backend/.mobile-private-media/

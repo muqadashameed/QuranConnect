@@ -11,9 +11,12 @@ DEBUG = True
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "10.0.2.2", "testserver"]
 
 INSTALLED_APPS = [
+    "django.contrib.admin.apps.SimpleAdminConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
     "apps.users.apps.UsersConfig",
     "apps.bookings.apps.BookingsConfig",
     "apps.notifications.apps.NotificationsConfig",
@@ -27,9 +30,31 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
 ]
 ROOT_URLCONF = "config.mobile_dev_urls"
 AUTH_USER_MODEL = "users.CustomUser"
+
+# Private mobile documents must never be exposed by a media URL.
+MEDIA_ROOT = BASE_DIR / ".mobile-private-media"
+MEDIA_URL = "/mobile-private-media/"
+FILE_UPLOAD_PERMISSIONS = 0o600
+FILE_UPLOAD_DIRECTORY_PERMISSIONS = 0o700
+STATIC_URL = "/static/"
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [],
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+            ],
+        },
+    },
+]
 
 # Deliberately fixed database name: never inherit the web app's DATABASE_URL.
 DATABASES = {

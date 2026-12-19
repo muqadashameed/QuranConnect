@@ -45,6 +45,13 @@ class TutorProfile(models.Model):
         default='unverified'
     )
     subjects = models.CharField(max_length=255, blank=True, default='')
+    verification_submitted_at = models.DateTimeField(null=True, blank=True)
+    verification_reviewed_at = models.DateTimeField(null=True, blank=True)
+    verification_reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='reviewed_scholar_profiles',
+    )
+    verification_review_note = models.CharField(max_length=500, blank=True, default='')
 
     class Meta:
         db_table = 'tutor_certifications'
