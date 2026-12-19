@@ -1,8 +1,6 @@
-import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
+import '../api/json_api_client.dart';
 
-import 'package:flutter/foundation.dart';
+export '../api/json_api_client.dart' show AuthException, AuthResponse, AuthTransport;
 
 class Account {
   const Account({
@@ -55,13 +53,6 @@ class AuthSession {
   final DateTime expiresAt;
 }
 
-class AuthException implements Exception {
-  const AuthException(this.message, {this.statusCode});
-
-  final String message;
-  final int? statusCode;
-}
-
 class Registration {
   const Registration({
     required this.firstName,
@@ -102,86 +93,11 @@ abstract interface class AuthApi {
   Future<void> logout(String token);
 }
 
-class AuthResponse {
-  const AuthResponse(this.statusCode, this.body);
-  final int statusCode;
-  final String body;
-}
-
-typedef AuthTransport = Future<AuthResponse> Function(
-  String method,
-  Uri uri,
-  Map<String, String> headers,
-  String? body,
-);
-
 class DjangoAuthApi implements AuthApi {
-  const DjangoAuthApi({this.baseUrl, this.transport = _ioTransport});
+  const DjangoAuthApi({this.baseUrl, this.transport = JsonApiClient.ioTransport});
 
   final String? baseUrl;
   final AuthTransport transport;
-
-  static const _configuredUrl = String.fromEnvironment(
-    'QURANCONNECT_API_BASE_URL',
-  );
-
-  Uri _endpoint(String endpoint) {
-    final configured = baseUrl ?? _configuredUrl;
-    final String url;
-    if (configured.isNotEmpty) {
-      url = configured;
-    } else if (kDebugMode) {
-      final host = Platform.isAndroid ? '10.0.2.2' : '127.0.0.1';
-      url = 'http://$host:8000/api/v1/auth/';
-    } else {
-      throw const AuthException('The secure API address is not configured.');
-    }
-    final base = Uri.tryParse(url.endsWith('/') ? url : '$url/');
-    if (base == null || base.host.isEmpty || base.userInfo.isNotEmpty ||
-        base.hasQuery || base.hasFragment) {
-      throw const AuthException('The API address is invalid.');
-    }
-    final localDebug = kDebugMode && base.scheme == 'http' &&
-        const ['10.0.2.2', '127.0.0.1', 'localhost'].contains(base.host);
-    if (base.scheme != 'https' && !localDebug) {
-      throw const AuthException('A secure HTTPS API address is required.');
-    }
-    return base.resolve(endpoint);
-  }
-
-  static Future<AuthResponse> _ioTransport(
-    String method,
-    Uri uri,
-    Map<String, String> headers,
-    String? body,
-  ) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
-    try {
-      return await (() async {
-        final request = await client.openUrl(method, uri);
-        request.followRedirects = false;
-        headers.forEach((name, value) => request.headers.set(name, value));
-
-        // Django's WSGI development server needs the byte length of JSON
-        // bodies. Do not send the payload using chunked transfer encoding.
-        final bytes = body == null ? <int>[] : utf8.encode(body);
-        request.contentLength = bytes.length;
-        if (bytes.isNotEmpty) request.add(bytes);
-
-        final response = await request.close();
-        final buffer = <int>[];
-        await for (final chunk in response) {
-          buffer.addAll(chunk);
-          if (buffer.length > 1024 * 1024) {
-            throw const AuthException('The server response is too large.');
-          }
-        }
-        return AuthResponse(response.statusCode, utf8.decode(buffer));
-      })().timeout(const Duration(seconds: 18));
-    } finally {
-      client.close(force: true);
-    }
-  }
 
   Future<Map<String, dynamic>> _request(
     String method,
@@ -189,86 +105,13 @@ class DjangoAuthApi implements AuthApi {
     required int expectedStatus,
     Map<String, String>? data,
     String? token,
-  }) async {
-    final uri = _endpoint(endpoint);
-    final AuthResponse response;
-    try {
-      response = await transport(
-        method,
-        uri,
-        {
-          'Accept': 'application/json',
-          if (data != null) 'Content-Type': 'application/json; charset=utf-8',
-          if (token != null) 'Authorization': 'Token $token',
-        },
-        data == null ? null : jsonEncode(data),
-      ).timeout(const Duration(seconds: 20));
-    } on TimeoutException {
-      throw const AuthException('The server took too long to respond. Try again.');
-    } on IOException {
-      throw const AuthException('Cannot connect to QuranConnect. Check your connection and try again.');
-    } on FormatException {
-      throw const AuthException('The server returned an invalid response.');
-    }
-    if (response.statusCode != expectedStatus) {
-      throw AuthException(
-        _errorMessage(response),
-        statusCode: response.statusCode,
-      );
-    }
-    if (expectedStatus == 204) return {};
-    try {
-      return jsonDecode(response.body) as Map<String, dynamic>;
-    } on FormatException {
-      throw const AuthException('The server returned an invalid response.');
-    } on TypeError {
-      throw const AuthException('The server returned an invalid response.');
-    }
-  }
-
-  static String _errorMessage(AuthResponse response) {
-    if (response.statusCode == 429) {
-      return 'Too many attempts. Please wait a moment and try again.';
-    }
-    if (response.statusCode >= 500) {
-      return 'QuranConnect is currently unavailable. Please try again.';
-    }
-    if (response.statusCode == 401) {
-      return 'Your credentials or session are invalid. Please sign in again.';
-    }
-    if (response.statusCode == 400) {
-      try {
-        final body = jsonDecode(response.body);
-        if (body is Map<String, dynamic>) {
-          const labels = {
-            'username': 'Username',
-            'email': 'Email',
-            'first_name': 'First name',
-            'last_name': 'Last name',
-            'gender': 'Gender',
-            'role': 'Role',
-            'password1': 'Password',
-            'password2': 'Confirm password',
-            'password': 'Password',
-          };
-          for (final entry in labels.entries) {
-            final value = body[entry.key];
-            // Display only expected validation fields, never arbitrary server output.
-            final message = value is List && value.isNotEmpty
-                ? value.first
-                : value;
-            if (message is String && message.isNotEmpty && message.length <= 240) {
-              return '${entry.value}: $message';
-            }
-          }
-        }
-      } on FormatException {
-        // Fall back to a generic validation message.
-      }
-      return 'Please check the information you entered and try again.';
-    }
-    return 'The request could not be completed. Please try again.';
-  }
+  }) => JsonApiClient(baseUrl: baseUrl, transport: transport).request(
+    method,
+    endpoint,
+    expectedStatus: expectedStatus,
+    data: data,
+    token: token,
+  );
 
   Account _account(Map<String, dynamic> response) {
     try {
