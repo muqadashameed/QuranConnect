@@ -43,6 +43,16 @@ const proposalDraft = ProposalDraft(
   availability: 'Weekday evenings',
 );
 
+const notificationData = {
+  'id': 21,
+  'type': 'proposal',
+  'title': 'New proposal received',
+  'body': 'Test Scholar submitted a proposal for Learn Tajweed.',
+  'is_read': false,
+  'created_at': '2026-12-19T12:00:00Z',
+  'request_id': 7,
+};
+
 void main() {
   const base = 'https://example.invalid/api/v1/auth/';
 
@@ -185,5 +195,53 @@ void main() {
         (error) => error.message, 'message', 'Hourly rate: Enter a positive amount.',
       )),
     );
+  });
+
+  test('Notification list uses the recipient token and returns unread count', () async {
+    final api = DjangoLearningApi(
+      baseUrl: base,
+      transport: (method, uri, headers, body) async {
+        expect(method, 'GET');
+        expect(uri.path, '/api/v1/notifications/');
+        expect(uri.queryParameters['page'], '2');
+        expect(headers['Authorization'], 'Token fake-token');
+        expect(body, isNull);
+        return AuthResponse(200, jsonEncode({
+          'count': 21, 'unread_count': 8,
+          'next': null, 'results': [notificationData],
+        }));
+      },
+    );
+    final result = await api.listNotifications('fake-token', page: 2);
+    expect(result.count, 21);
+    expect(result.unreadCount, 8);
+    expect(result.notifications.single.requestId, 7);
+    expect(result.notifications.single.isRead, isFalse);
+    expect(result.hasNext, isFalse);
+  });
+
+  test('Marking a notification read makes an authenticated POST', () async {
+    final api = DjangoLearningApi(
+      baseUrl: base,
+      transport: (method, uri, headers, body) async {
+        expect(method, 'POST');
+        expect(uri.path, '/api/v1/notifications/21/read/');
+        expect(headers['Authorization'], 'Token fake-token');
+        expect(body, isNull);
+        return const AuthResponse(204, '');
+      },
+    );
+    await api.markNotificationRead('fake-token', 21);
+  });
+
+  test('Malformed notifications are rejected instead of silently inventing data', () async {
+    final api = DjangoLearningApi(
+      baseUrl: base,
+      transport: (_, _, _, _) async => AuthResponse(200, jsonEncode({
+        'count': 1, 'unread_count': 1, 'next': null,
+        'results': [{...notificationData, 'created_at': 'invalid'}],
+      })),
+    );
+    await expectLater(api.listNotifications('fake-token'), throwsA(isA<AuthException>()));
   });
 }

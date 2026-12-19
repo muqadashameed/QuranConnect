@@ -43,6 +43,7 @@ flutter run --dart-define=QURANCONNECT_API_BASE_URL=https://your-api.example/api
 - Live account status, scholar verification status, refresh and sign-out
 - Connected learning request lists, two-step student posting, pagination and request details; scholars browse open jobs
 - Verified scholar proposal submission, received proposal review for the owning student, and a paginated My proposals screen
+- Student notification bell, unread count and inbox linked to received proposals
 - Clearly marked module previews for scholar search, AI tutor, recitation, messages and wallet
 
 The token is held only in memory. Restarting the app requires signing in again.
@@ -71,3 +72,15 @@ submissions and enforces account ownership.
 Document verification and awarding are separate milestones. No money is
 deducted on proposal submission, and no award control is displayed until the
 wallet and escrow implementation is available.
+
+## Testing proposal notifications
+
+Apply the notifications migrations in the isolated backend settings before
+running the new mobile client. The server creates one unread student alert
+for every new mobile proposal submission. Existing proposals are not
+backfilled. With the student signed in, the notification bell refreshes on
+login, tab selection, app resume and return from the inbox. The inbox supports
+manual refresh and pagination, and opening a linked alert marks it read and
+shows the received proposals. Only the recipient can read or mark an alert.
+This is an in-app notification inbox; background/device push notifications
+are not configured.

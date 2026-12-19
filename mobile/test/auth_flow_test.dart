@@ -200,6 +200,14 @@ Future<void> _openRequestProposals(WidgetTester tester) async {
   await _tapVisible(tester, 'request-proposals');
 }
 
+LearningNotification _proposalAlert({int id = 21, bool isRead = false}) =>
+    LearningNotification(
+      id: id, type: 'proposal', title: 'New proposal received',
+      body: 'Test Scholar submitted a proposal for Learn Tajweed.',
+      isRead: isRead, createdAt: DateTime(2026, 12, 19),
+      requestId: 7,
+    );
+
 void main() {
   testWidgets('Student registration submits details and opens sign-in', (tester) async {
     final api = _FakeAuthApi();
@@ -472,5 +480,81 @@ void main() {
     await _tapVisible(tester, 'proposal-submit');
     expect(find.byKey(const Key('proposal-form-error')), findsOneWidget);
     expect(tester.widget<FilledButton>(find.byKey(const Key('proposal-submit'))).onPressed, isNull);
+  });
+
+  testWidgets('Student notification opens the received proposals and clears the badge', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final learning = _FakeLearningApi()
+      ..requests.add(_proposalJob())
+      ..notifications.add(_proposalAlert());
+    learning.proposals.add(Proposal(
+      id: 101, jobId: 7, jobTitle: 'Learn Tajweed', jobStatus: 'Open',
+      scholarName: 'Test Scholar', hourlyRate: '15.00',
+      proposalText: 'I can help.', availability: 'Evenings',
+      status: 'Pending', createdAt: DateTime(2026, 12, 19),
+    ));
+    await tester.pumpWidget(QuranConnectApp(api: _FakeAuthApi(), learningApi: learning));
+    await _enterSignIn(tester);
+    expect(find.byKey(const Key('notifications-unread-count')), findsOneWidget);
+    await _tapVisible(tester, 'notifications-button');
+    expect(find.text('New proposal received'), findsOneWidget);
+    expect(find.text('1 unread'), findsOneWidget);
+    await _tapVisible(tester, 'notification-21');
+    expect(learning.lastReadNotification, 21);
+    expect(find.text('Received proposals'), findsOneWidget);
+    expect(find.text('Test Scholar'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('0 unread'), findsOneWidget);
+    expect(find.byKey(const Key('notification-unread-21')), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('notifications-unread-count')), findsNothing);
+  });
+
+  testWidgets('Student tab navigation refreshes the unread count', (tester) async {
+    final learning = _FakeLearningApi();
+    await tester.pumpWidget(QuranConnectApp(api: _FakeAuthApi(), learningApi: learning));
+    await _enterSignIn(tester);
+    expect(find.byKey(const Key('notifications-unread-count')), findsNothing);
+    learning.notifications.add(_proposalAlert());
+    await _tapVisible(tester, 'nav-requests');
+    expect(find.byKey(const Key('notifications-unread-count')), findsOneWidget);
+  });
+
+  testWidgets('Empty student inbox can be refreshed', (tester) async {
+    final learning = _FakeLearningApi();
+    await tester.pumpWidget(QuranConnectApp(api: _FakeAuthApi(), learningApi: learning));
+    await _enterSignIn(tester);
+    await _tapVisible(tester, 'notifications-button');
+    expect(find.text('No notifications yet'), findsOneWidget);
+    learning.notifications.add(_proposalAlert());
+    await _tapVisible(tester, 'notifications-refresh');
+    expect(find.text('New proposal received'), findsOneWidget);
+    expect(find.text('1 unread'), findsOneWidget);
+  });
+
+  testWidgets('Inbox reports network errors and supports refresh', (tester) async {
+    final learning = _FakeLearningApi()
+      ..notificationError = const AuthException('Connection unavailable.');
+    await tester.pumpWidget(QuranConnectApp(api: _FakeAuthApi(), learningApi: learning));
+    await _enterSignIn(tester);
+    await _tapVisible(tester, 'notifications-button');
+    expect(find.byKey(const Key('notifications-error')), findsOneWidget);
+    learning.notificationError = null;
+    await _tapVisible(tester, 'notifications-refresh');
+    expect(find.text('No notifications yet'), findsOneWidget);
+    expect(find.byKey(const Key('notifications-error')), findsNothing);
+  });
+
+  testWidgets('Scholar dashboard does not show the student notification bell', (tester) async {
+    final learning = _FakeLearningApi();
+    await tester.pumpWidget(QuranConnectApp(
+      api: _FakeAuthApi(currentAccount: _approvedScholar), learningApi: learning,
+    ));
+    await _enterSignIn(tester);
+    expect(find.byKey(const Key('notifications-button')), findsNothing);
+    expect(learning.notificationsFetchCount, 0);
   });
 }
