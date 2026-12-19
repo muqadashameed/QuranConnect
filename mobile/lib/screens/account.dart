@@ -5,6 +5,7 @@ import '../learning/learning_api.dart';
 import '../theme.dart';
 import 'dashboard.dart';
 import 'learning_requests.dart';
+import 'proposals.dart';
 
 /// Signed-in navigation for both student and scholar roles.
 class AccountScreen extends StatefulWidget {
@@ -91,6 +92,17 @@ class _AccountScreenState extends State<AccountScreen> {
     if (index != _selectedTab) setState(() => _selectedTab = index);
   }
 
+  void _openProposals() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => ProposalsScreen(
+        api: widget.learningApi,
+        token: widget.session.token,
+        scholar: true,
+        onUnauthorized: _leave,
+      )),
+    );
+  }
+
   void _openModule(String title, String description) {
     Navigator.of(context).push<void>(
       MaterialPageRoute(builder: (_) => Scaffold(
@@ -129,6 +141,7 @@ class _AccountScreenState extends State<AccountScreen> {
           ? ScholarDashboard(
               account: _account,
               openJobs: () => _selectTab(1),
+              openProposals: _openProposals,
               openProfile: () => _selectTab(3),
               openModule: _openModule,
             )

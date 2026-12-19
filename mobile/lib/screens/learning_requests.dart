@@ -4,6 +4,7 @@ import '../auth/auth_api.dart';
 import '../learning/learning_api.dart';
 import '../theme.dart';
 import 'request_form.dart';
+import 'proposals.dart';
 
 class LearningRequestsScreen extends StatefulWidget {
   const LearningRequestsScreen({
@@ -82,8 +83,8 @@ class _LearningRequestsScreenState extends State<LearningRequestsScreen> {
     if (mounted && created == true) await _load(1);
   }
 
-  void _detail(LearningRequest request) {
-    Navigator.of(context).push<void>(
+  Future<void> _detail(LearningRequest request) async {
+    await Navigator.of(context).push<void>(
       MaterialPageRoute(builder: (_) => LearningRequestDetailScreen(
         api: widget.api,
         token: widget.token,
@@ -93,6 +94,7 @@ class _LearningRequestsScreenState extends State<LearningRequestsScreen> {
         onUnauthorized: widget.onUnauthorized,
       )),
     );
+    if (mounted) await _load(1);
   }
 
   @override
@@ -378,22 +380,30 @@ class _LearningRequestDetailScreenState extends State<LearningRequestDetailScree
                       _detail('Preferred scholar', request.preferredGender),
                       _detail('Proposals received', '${request.proposalCount}'),
                       const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(color: quranTint, borderRadius: BorderRadius.circular(14)),
-                        child: Text(
-                          widget.scholar && widget.requiresVerification
-                              ? 'Scholar verification is required before submitting proposals.'
-                              : widget.scholar
-                                  ? 'Proposal submission will be connected in a later build.'
-                                  : 'Proposal review and awarding will be connected in a later build.',
-                          style: const TextStyle(color: quranInk, height: 1.4),
-                        ),
+                      FilledButton.icon(
+                        key: const Key('request-proposals'),
+                        onPressed: () => _openProposals(request),
+                        icon: const Icon(Icons.assignment_outlined),
+                        label: Text(widget.scholar ? 'View or submit proposal' : 'Review proposals'),
                       ),
                     ],
                   ),
       ),
     );
+  }
+
+  Future<void> _openProposals(LearningRequest request) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => ProposalsScreen(
+        api: widget.api,
+        token: widget.token,
+        scholar: widget.scholar,
+        request: request,
+        requiresVerification: widget.requiresVerification,
+        onUnauthorized: widget.onUnauthorized,
+      )),
+    );
+    if (mounted) await _load();
   }
 
   Widget _detail(String label, String text) => Padding(

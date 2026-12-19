@@ -92,12 +92,14 @@ class ScholarDashboard extends StatelessWidget {
     super.key,
     required this.account,
     required this.openJobs,
+    required this.openProposals,
     required this.openProfile,
     required this.openModule,
   });
 
   final Account account;
   final VoidCallback openJobs;
+  final VoidCallback openProposals;
   final VoidCallback openProfile;
   final OpenModule openModule;
 
@@ -129,10 +131,7 @@ class ScholarDashboard extends StatelessWidget {
           icon: Icons.assignment_outlined,
           title: 'My proposals',
           description: 'Track applications and awarded requests.',
-          onTap: () => openModule(
-            'My proposals',
-            'Proposal submissions and their status will be connected to the learning request API.',
-          ),
+          onTap: openProposals,
         ),
         const SizedBox(height: 24),
         const _SectionTitle('Manage teaching'),
