@@ -1,30 +1,57 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-
 import 'package:quranconnect/main.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('Welcome offers both account paths', (tester) async {
+    await tester.pumpWidget(const QuranConnectApp());
+    expect(find.text('QuranConnect'), findsOneWidget);
+    expect(find.text('Find, Learn, Connect'), findsOneWidget);
+    expect(find.byKey(const Key('welcome-create')), findsOneWidget);
+    expect(find.byKey(const Key('welcome-signin')), findsOneWidget);
+  });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+  testWidgets('Student and scholar selection map to registration', (tester) async {
+    await tester.pumpWidget(const QuranConnectApp());
+    await tester.ensureVisible(find.byKey(const Key('welcome-create')));
+    await tester.tap(find.byKey(const Key('welcome-create')));
+    await tester.pumpAndSettle();
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    final continueButton = find.byKey(const Key('role-continue'));
+    expect(tester.widget<FilledButton>(continueButton).onPressed, isNull);
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('role-student')));
+    await tester.tap(find.byKey(const Key('role-student')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(continueButton).onPressed, isNotNull);
+    await tester.ensureVisible(continueButton);
+    await tester.tap(continueButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Create your student account'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('role-tutor')));
+    await tester.tap(find.byKey(const Key('role-tutor')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(continueButton);
+    await tester.tap(continueButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Create your scholar account'), findsOneWidget);
+  });
+
+  testWidgets('Sign-in validates required fields', (tester) async {
+    await tester.pumpWidget(const QuranConnectApp());
+    await tester.ensureVisible(find.byKey(const Key('welcome-signin')));
+    await tester.tap(find.byKey(const Key('welcome-signin')));
+    await tester.pumpAndSettle();
+
+    final submit = find.byKey(const Key('auth-submit'));
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+
+    expect(find.text('This field is required'), findsOneWidget);
+    expect(find.text('Enter your password'), findsOneWidget);
   });
 }
