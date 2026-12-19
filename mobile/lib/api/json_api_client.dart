@@ -24,6 +24,13 @@ typedef AuthTransport = Future<AuthResponse> Function(
   String? body,
 );
 
+typedef ByteTransport = Future<AuthResponse> Function(
+  String method,
+  Uri uri,
+  Map<String, String> headers,
+  List<int> body,
+);
+
 /// Shared transport for versioned QuranConnect API modules.
 class JsonApiClient {
   const JsonApiClient({this.baseUrl, this.transport = ioTransport});
@@ -68,6 +75,13 @@ class JsonApiClient {
     Uri uri,
     Map<String, String> headers,
     String? body,
+  ) => ioBytesTransport(method, uri, headers, body == null ? <int>[] : utf8.encode(body));
+
+  static Future<AuthResponse> ioBytesTransport(
+    String method,
+    Uri uri,
+    Map<String, String> headers,
+    List<int> bytes,
   ) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
     try {
@@ -78,7 +92,6 @@ class JsonApiClient {
 
         // Django's WSGI development server needs the byte length of JSON
         // bodies. Do not send the payload using chunked transfer encoding.
-        final bytes = body == null ? <int>[] : utf8.encode(body);
         request.contentLength = bytes.length;
         if (bytes.isNotEmpty) request.add(bytes);
 
@@ -105,9 +118,8 @@ class JsonApiClient {
     String? token,
   }) async {
     final uri = _endpoint(endpoint);
-    final AuthResponse response;
-    try {
-      response = await transport(
+    return _send(
+      () => transport(
         method,
         uri,
         {
@@ -116,7 +128,36 @@ class JsonApiClient {
           if (token != null) 'Authorization': 'Token $token',
         },
         data == null ? null : jsonEncode(data),
-      ).timeout(const Duration(seconds: 20));
+      ),
+      expectedStatus,
+    );
+  }
+
+  Future<Map<String, dynamic>> requestMultipart(
+    String endpoint, {
+    required String token,
+    required String boundary,
+    required List<int> bytes,
+    required ByteTransport byteTransport,
+  }) {
+    final uri = _endpoint(endpoint);
+    return _send(
+      () => byteTransport('POST', uri, {
+        'Accept': 'application/json',
+        'Authorization': 'Token $token',
+        'Content-Type': 'multipart/form-data; boundary=$boundary',
+      }, bytes),
+      201,
+    );
+  }
+
+  Future<Map<String, dynamic>> _send(
+    Future<AuthResponse> Function() send,
+    int expectedStatus,
+  ) async {
+    final AuthResponse response;
+    try {
+      response = await send().timeout(const Duration(seconds: 20));
     } on TimeoutException {
       throw const AuthException('The server took too long to respond. Try again.');
     } on IOException {
@@ -156,6 +197,12 @@ class JsonApiClient {
     if (response.statusCode == 404) {
       return 'This item is no longer available.';
     }
+    if (response.statusCode == 409) {
+      return 'Verification has already been submitted. Refresh to see its status.';
+    }
+    if (response.statusCode == 413) {
+      return 'Each document must be 5 MB or smaller.';
+    }
     if (response.statusCode == 400) {
       try {
         final body = jsonDecode(response.body);
@@ -181,6 +228,12 @@ class JsonApiClient {
             'hourly_rate': 'Hourly rate',
             'proposal_text': 'Proposal',
             'availability': 'Availability',
+            'higher_qualification': 'Higher qualification',
+            'institute_name': 'Institute',
+            'teaching_experience': 'Teaching experience',
+            'subjects': 'Subjects',
+            'certification': 'Certificate',
+            'cnic_image': 'Identity image',
           };
           for (final entry in labels.entries) {
             final value = body[entry.key];
