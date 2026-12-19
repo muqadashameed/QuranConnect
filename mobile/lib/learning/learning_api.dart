@@ -169,12 +169,69 @@ class ProposalDraft {
   };
 }
 
+class LearningNotification {
+  const LearningNotification({
+    required this.id,
+    required this.type,
+    required this.title,
+    required this.body,
+    required this.isRead,
+    required this.createdAt,
+    this.requestId,
+  });
+
+  factory LearningNotification.fromJson(Map<String, dynamic> json) =>
+      LearningNotification(
+        id: json['id'] as int,
+        type: json['type'] as String,
+        title: json['title'] as String,
+        body: json['body'] as String,
+        isRead: json['is_read'] as bool,
+        createdAt: DateTime.parse(json['created_at'] as String),
+        requestId: json['request_id'] as int?,
+      );
+
+  final int id;
+  final String type;
+  final String title;
+  final String body;
+  final bool isRead;
+  final DateTime createdAt;
+  final int? requestId;
+
+  LearningNotification asRead() => LearningNotification(
+    id: id,
+    type: type,
+    title: title,
+    body: body,
+    isRead: true,
+    createdAt: createdAt,
+    requestId: requestId,
+  );
+}
+
+class NotificationPageData {
+  const NotificationPageData({
+    required this.notifications,
+    required this.count,
+    required this.unreadCount,
+    required this.hasNext,
+  });
+
+  final List<LearningNotification> notifications;
+  final int count;
+  final int unreadCount;
+  final bool hasNext;
+}
+
 abstract interface class LearningApi {
   Future<LearningRequestPage> listRequests(String token, {int page = 1});
   Future<LearningRequest> getRequest(String token, int id);
   Future<LearningRequest> createRequest(String token, LearningRequestDraft draft);
   Future<ProposalPage> listProposals(String token, {int? requestId, int page = 1});
   Future<Proposal> createProposal(String token, int requestId, ProposalDraft draft);
+  Future<NotificationPageData> listNotifications(String token, {int page = 1});
+  Future<void> markNotificationRead(String token, int id);
 }
 
 class DjangoLearningApi implements LearningApi {
@@ -276,4 +333,33 @@ class DjangoLearningApi implements LearningApi {
     'POST', '../learning/requests/$requestId/proposals/',
     expectedStatus: 201, token: token, data: draft.toJson(),
   ));
+
+  @override
+  Future<NotificationPageData> listNotifications(String token, {int page = 1}) async {
+    final json = await _client.request(
+      'GET', '../notifications/?page=$page', expectedStatus: 200, token: token,
+    );
+    try {
+      final results = json['results'] as List<dynamic>;
+      return NotificationPageData(
+        notifications: results.map(
+          (item) => LearningNotification.fromJson(item as Map<String, dynamic>),
+        ).toList(),
+        count: json['count'] as int,
+        unreadCount: json['unread_count'] as int,
+        hasNext: json['next'] != null,
+      );
+    } on FormatException {
+      throw const AuthException('The server returned an invalid notification list.');
+    } on TypeError {
+      throw const AuthException('The server returned an invalid notification list.');
+    }
+  }
+
+  @override
+  Future<void> markNotificationRead(String token, int id) async {
+    await _client.request(
+      'POST', '../notifications/$id/read/', expectedStatus: 204, token: token,
+    );
+  }
 }

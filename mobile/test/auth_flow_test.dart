@@ -10,6 +10,10 @@ class _FakeLearningApi implements LearningApi {
   final List<Proposal> proposals = [];
   ProposalDraft? lastProposalDraft;
   AuthException? proposalError;
+  final List<LearningNotification> notifications = [];
+  int notificationsFetchCount = 0;
+  int? lastReadNotification;
+  AuthException? notificationError;
 
   @override
   Future<LearningRequestPage> listRequests(String token, {int page = 1}) async =>
@@ -70,6 +74,26 @@ class _FakeLearningApi implements LearningApi {
     );
     proposals.add(proposal);
     return proposal;
+  }
+  @override
+  Future<NotificationPageData> listNotifications(String token, {int page = 1}) async {
+    notificationsFetchCount++;
+    final error = notificationError;
+    if (error != null) throw error;
+    return NotificationPageData(
+      notifications: List.of(notifications),
+      count: notifications.length,
+      unreadCount: notifications.where((item) => !item.isRead).length,
+      hasNext: false,
+    );
+  }
+
+  @override
+  Future<void> markNotificationRead(String token, int id) async {
+    lastReadNotification = id;
+    final index = notifications.indexWhere((item) => item.id == id);
+    if (index == -1) throw const AuthException('Not available.', statusCode: 404);
+    notifications[index] = notifications[index].asRead();
   }
 }
 
