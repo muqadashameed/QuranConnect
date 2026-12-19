@@ -85,6 +85,24 @@ remains Open and its proposal_count increases. Only the local development
 settings enable these endpoints. Automated tests simulate verified scholars
 in the temporary test database; real scholars must pass verification.
 
-Scholar verification uploads, proposal awarding, notifications, wallets,
+Scholar verification uploads, proposal awarding, wallets,
 escrow and conversations are not implemented by these endpoints. Awarding
 must preserve the existing web application's wallet and escrow requirements.
+
+## Proposal notifications
+
+Successful mobile proposal submissions create one unread notification for the
+student who owns the learning request, in the same database transaction.
+The mobile endpoints reuse the existing notifications app and are enabled in
+the isolated mobile settings. Run its migrations using config.mobile_dev_settings.
+
+| Method | URL | Access |
+| --- | --- | --- |
+| GET | /api/v1/notifications/ | Signed-in recipient only |
+| POST | /api/v1/notifications/{id}/read/ | Signed-in recipient only; returns 204 |
+
+The list includes count, next, previous, results and unread_count (across all
+pages). Each item includes id, type, title, body, is_read, created_at and a
+nullable request_id for linked proposal alerts. Reading is idempotent. No
+existing proposals are backfilled; older notifications have no deep link.
+This is an in-app inbox, not background or lock-screen push notifications.
