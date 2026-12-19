@@ -16,6 +16,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "apps.users.apps.UsersConfig",
     "apps.bookings.apps.BookingsConfig",
+    "apps.notifications.apps.NotificationsConfig",
     "rest_framework",
     "rest_framework.authtoken",
     "apps.mobile_api.apps.MobileApiConfig",

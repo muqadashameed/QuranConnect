@@ -5,6 +5,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.response import Response
 
 from apps.bookings.models import Job, Proposal
+from apps.notifications.models import Notification
 from apps.users.models import TutorProfile
 
 from .learning_serializers import visible_jobs
@@ -86,6 +87,15 @@ class RequestProposalListView(PrivateAPIView):
                     # Do not invent review scores for a new proposal.
                     rating=0,
                     reviews=0,
+                )
+                # The proposal and alert succeed or roll back together.
+                scholar_name = user.get_full_name() or user.username
+                Notification.objects.create(
+                    user=job.student,
+                    type="proposal",
+                    title="New proposal received",
+                    body=f'{scholar_name} submitted a proposal for "{job.title}".',
+                    proposal=proposal,
                 )
         except IntegrityError:
             # The existing unique (job, teacher) constraint also prevents duplicates
