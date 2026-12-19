@@ -6,6 +6,7 @@ import '../theme.dart';
 import 'dashboard.dart';
 import 'learning_requests.dart';
 import 'proposals.dart';
+import 'notifications.dart';
 
 /// Signed-in navigation for both student and scholar roles.
 class AccountScreen extends StatefulWidget {
@@ -26,20 +27,38 @@ class AccountScreen extends StatefulWidget {
   State<AccountScreen> createState() => _AccountScreenState();
 }
 
-class _AccountScreenState extends State<AccountScreen> {
+class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserver {
   late Account _account;
   bool _busy = false;
   int _selectedTab = 0;
   String? _error;
+  int _unreadNotifications = 0;
+  int _notificationRefreshVersion = 0;
+  bool _leaving = false;
 
   @override
   void initState() {
     super.initState();
     _account = widget.session.account;
+    WidgetsBinding.instance.addObserver(this);
+    _refreshNotifications();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshNotifications();
   }
 
   void _leave() {
-    if (!mounted) return;
+    if (!mounted || _leaving) return;
+    _leaving = true;
+    _notificationRefreshVersion++;
     Navigator.of(context).pushAndRemoveUntil<void>(
       MaterialPageRoute(builder: widget.signedOutBuilder),
       (_) => false,
@@ -90,7 +109,64 @@ class _AccountScreenState extends State<AccountScreen> {
 
   void _selectTab(int index) {
     if (index != _selectedTab) setState(() => _selectedTab = index);
+    _refreshNotifications();
   }
+
+  Future<void> _refreshNotifications() async {
+    if (_account.role != 'student' || _leaving) return;
+    final version = ++_notificationRefreshVersion;
+    try {
+      final inbox = await widget.learningApi.listNotifications(widget.session.token);
+      if (mounted && !_leaving && version == _notificationRefreshVersion) {
+        setState(() => _unreadNotifications = inbox.unreadCount);
+      }
+    } on AuthException catch (error) {
+      if (mounted && !_leaving && version == _notificationRefreshVersion &&
+          error.statusCode == 401) {
+        _leave();
+      }
+      // A missed badge refresh must not block account navigation. The
+      // inbox itself displays network errors and supports retry.
+    }
+  }
+
+  Future<void> _openNotifications() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => NotificationsScreen(
+        api: widget.learningApi,
+        token: widget.session.token,
+        onUnauthorized: _leave,
+      )),
+    );
+    if (mounted) await _refreshNotifications();
+  }
+
+  Widget _notificationsButton() => IconButton(
+    key: const Key('notifications-button'),
+    tooltip: _unreadNotifications == 0
+        ? 'Notifications' : 'Notifications, $_unreadNotifications unread',
+    onPressed: _openNotifications,
+    icon: Stack(
+      clipBehavior: Clip.none,
+      children: [
+        const Icon(Icons.notifications_none_outlined, color: quranInk),
+        if (_unreadNotifications > 0)
+          Positioned(
+            top: -6,
+            right: -8,
+            child: Container(
+              key: const Key('notifications-unread-count'),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+              constraints: const BoxConstraints(minWidth: 17, minHeight: 16),
+              decoration: BoxDecoration(color: quranBlue, borderRadius: BorderRadius.circular(10)),
+              child: Text(_unreadNotifications > 99 ? '99+' : '$_unreadNotifications',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
+            ),
+          ),
+      ],
+    ),
+  );
 
   void _openProposals() {
     Navigator.of(context).push<void>(
@@ -152,7 +228,10 @@ class _AccountScreenState extends State<AccountScreen> {
             ),
     };
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AppBar(
+        title: Text(title),
+        actions: [if (!scholar) _notificationsButton()],
+      ),
       body: SafeArea(child: body),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedTab,
