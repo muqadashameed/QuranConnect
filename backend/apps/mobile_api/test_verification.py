@@ -206,8 +206,8 @@ class ScholarVerificationTests(APITestCase):
         self.assertIn("attachment", response["Content-Disposition"])
         self.assertIn("no-store", response["Cache-Control"])
         self.assertEqual(response["X-Content-Type-Options"], "nosniff")
+        # Django’s test client closes an exhausted streaming response itself.
         self.assertTrue(b"".join(response.streaming_content).startswith(b"%PDF-"))
-        response.close()
         self.assertEqual(self.admin.get(self.download_url(profile, "unknown")).status_code, 404)
 
     def test_admin_approval_unlocks_proposals_and_creates_one_notification(self):
