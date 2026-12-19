@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'auth/auth_api.dart';
+import 'learning/learning_api.dart';
 import 'screens/onboarding.dart';
 import 'theme.dart';
 
@@ -9,9 +10,14 @@ void main() {
 }
 
 class QuranConnectApp extends StatelessWidget {
-  const QuranConnectApp({super.key, this.api = const DjangoAuthApi()});
+  const QuranConnectApp({
+    super.key,
+    this.api = const DjangoAuthApi(),
+    this.learningApi = const DjangoLearningApi(),
+  });
 
   final AuthApi api;
+  final LearningApi learningApi;
 
   @override
   Widget build(BuildContext context) {
@@ -19,7 +25,7 @@ class QuranConnectApp extends StatelessWidget {
       title: 'QuranConnect',
       debugShowCheckedModeBanner: false,
       theme: buildQuranTheme(),
-      home: WelcomeScreen(api: api),
+      home: WelcomeScreen(api: api, learningApi: learningApi),
     );
   }
 }

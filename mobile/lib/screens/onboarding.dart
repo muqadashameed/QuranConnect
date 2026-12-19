@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/auth_api.dart';
+import '../learning/learning_api.dart';
 import '../theme.dart';
 import 'account.dart';
 
@@ -53,9 +54,14 @@ class _PageFrame extends StatelessWidget {
 }
 
 class WelcomeScreen extends StatelessWidget {
-  const WelcomeScreen({super.key, this.api = const DjangoAuthApi()});
+  const WelcomeScreen({
+    super.key,
+    this.api = const DjangoAuthApi(),
+    this.learningApi = const DjangoLearningApi(),
+  });
 
   final AuthApi api;
+  final LearningApi learningApi;
 
   @override
   Widget build(BuildContext context) {
@@ -130,13 +136,13 @@ class WelcomeScreen extends StatelessWidget {
         const SizedBox(height: 32),
         FilledButton(
           key: const Key('welcome-create'),
-          onPressed: () => _open(context, RoleSelectionScreen(api: api)),
+          onPressed: () => _open(context, RoleSelectionScreen(api: api, learningApi: learningApi)),
           child: const Text('Create an account'),
         ),
         const SizedBox(height: 12),
         OutlinedButton(
           key: const Key('welcome-signin'),
-          onPressed: () => _open(context, AuthScreen(api: api)),
+          onPressed: () => _open(context, AuthScreen(api: api, learningApi: learningApi)),
           child: const Text('Sign in'),
         ),
       ],
@@ -145,9 +151,10 @@ class WelcomeScreen extends StatelessWidget {
 }
 
 class RoleSelectionScreen extends StatefulWidget {
-  const RoleSelectionScreen({super.key, required this.api});
+  const RoleSelectionScreen({super.key, required this.api, required this.learningApi});
 
   final AuthApi api;
+  final LearningApi learningApi;
 
   @override
   State<RoleSelectionScreen> createState() => _RoleSelectionScreenState();
@@ -190,7 +197,7 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen> {
           key: const Key('role-continue'),
           onPressed: _selected == null
               ? null
-              : () => _open(context, AuthScreen(role: _selected!, api: widget.api)),
+              : () => _open(context, AuthScreen(role: _selected!, api: widget.api, learningApi: widget.learningApi)),
           child: const Text('Continue'),
         ),
       ],
@@ -278,11 +285,13 @@ class AuthScreen extends StatefulWidget {
     super.key,
     this.role,
     required this.api,
+    required this.learningApi,
     this.initialUsername = '',
     this.registrationSucceeded = false,
   });
 
   final AuthApi api;
+  final LearningApi learningApi;
   final String initialUsername;
   final bool registrationSucceeded;
 
@@ -366,9 +375,11 @@ class _AuthScreenState extends State<AuthScreen> {
         _password.clear();
         _confirmation.clear();
         final api = widget.api;
+        final learningApi = widget.learningApi;
         Navigator.of(context).pushAndRemoveUntil<void>(
           MaterialPageRoute(builder: (_) => AuthScreen(
             api: api,
+            learningApi: learningApi,
             initialUsername: account.username,
             registrationSucceeded: true,
           )),
@@ -381,11 +392,13 @@ class _AuthScreenState extends State<AuthScreen> {
         if (!mounted) return;
         _password.clear();
         final api = widget.api;
+        final learningApi = widget.learningApi;
         Navigator.of(context).pushAndRemoveUntil<void>(
           MaterialPageRoute(builder: (_) => AccountScreen(
             api: api,
+            learningApi: learningApi,
             session: session,
-            signedOutBuilder: (_) => WelcomeScreen(api: api),
+            signedOutBuilder: (_) => WelcomeScreen(api: api, learningApi: learningApi),
           )),
           (_) => false,
         );

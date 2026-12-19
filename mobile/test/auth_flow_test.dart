@@ -2,6 +2,38 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quranconnect/auth/auth_api.dart';
 import 'package:quranconnect/main.dart';
+import 'package:quranconnect/learning/learning_api.dart';
+
+class _FakeLearningApi implements LearningApi {
+  final List<LearningRequest> requests = [];
+  LearningRequestDraft? lastDraft;
+
+  @override
+  Future<LearningRequestPage> listRequests(String token, {int page = 1}) async =>
+      LearningRequestPage(requests: List.of(requests), count: requests.length, hasNext: false);
+
+  @override
+  Future<LearningRequest> getRequest(String token, int id) async =>
+      requests.firstWhere((item) => item.id == id);
+
+  @override
+  Future<LearningRequest> createRequest(String token, LearningRequestDraft draft) async {
+    lastDraft = draft;
+    final request = LearningRequest(
+      id: 42,
+      title: draft.title, course: draft.course, description: draft.description,
+      preferredGender: draft.preferredGender,
+      budget: '${draft.budgetMin} - ${draft.budgetMax}',
+      schedule: '${draft.startTime} - ${draft.endTime} (PKT)',
+      duration: 'To be discussed',
+      status: 'Open',
+      createdAt: DateTime(2026, 12, 19),
+      proposalCount: 0,
+    );
+    requests.add(request);
+    return request;
+  }
+}
 
 class _FakeAuthApi implements AuthApi {
   _FakeAuthApi({this.rejectLogin = false, this.currentAccount = studentAccount});
@@ -67,7 +99,7 @@ Future<void> _enterSignIn(WidgetTester tester) async {
 void main() {
   testWidgets('Student registration submits details and opens sign-in', (tester) async {
     final api = _FakeAuthApi();
-    await tester.pumpWidget(QuranConnectApp(api: api));
+    await tester.pumpWidget(QuranConnectApp(api: api, learningApi: _FakeLearningApi()));
     Future<void> tapKey(String key) async {
       final finder = find.byKey(Key(key));
       await tester.ensureVisible(finder);
@@ -103,7 +135,7 @@ void main() {
 
   testWidgets('Successful login opens the account and signs out', (tester) async {
     final api = _FakeAuthApi();
-    await tester.pumpWidget(QuranConnectApp(api: api));
+    await tester.pumpWidget(QuranConnectApp(api: api, learningApi: _FakeLearningApi()));
     await _enterSignIn(tester);
     expect(api.signedInUsername, 'learner');
     expect(find.text('Student account'), findsOneWidget);
@@ -119,7 +151,7 @@ void main() {
 
   testWidgets('Student home opens learning requests and messages', (tester) async {
     final api = _FakeAuthApi();
-    await tester.pumpWidget(QuranConnectApp(api: api));
+    await tester.pumpWidget(QuranConnectApp(api: api, learningApi: _FakeLearningApi()));
     await _enterSignIn(tester);
     expect(find.byKey(const Key('student-dashboard')), findsOneWidget);
     expect(find.byKey(const Key('scholar-dashboard')), findsNothing);
@@ -129,7 +161,7 @@ void main() {
     await tester.tap(requests);
     await tester.pumpAndSettle();
     expect(find.text('Learning requests'), findsOneWidget);
-    expect(find.text('Not connected yet'), findsOneWidget);
+    expect(find.text('No learning requests yet'), findsOneWidget);
     await tester.tap(find.byKey(const Key('nav-messages')));
     await tester.pumpAndSettle();
     expect(find.text('Not connected yet'), findsOneWidget);
@@ -149,7 +181,7 @@ void main() {
       requiresVerification: true,
       verificationStatus: 'unverified',
     ));
-    await tester.pumpWidget(QuranConnectApp(api: api));
+    await tester.pumpWidget(QuranConnectApp(api: api, learningApi: _FakeLearningApi()));
     await _enterSignIn(tester);
     expect(find.byKey(const Key('scholar-dashboard')), findsOneWidget);
     expect(find.byKey(const Key('student-dashboard')), findsNothing);
@@ -157,7 +189,8 @@ void main() {
     await tester.tap(find.byKey(const Key('nav-requests')));
     await tester.pumpAndSettle();
     expect(find.text('Active jobs'), findsOneWidget);
-    expect(find.text('Not connected yet'), findsOneWidget);
+    expect(find.text('No open jobs'), findsOneWidget);
+    expect(find.byKey(const Key('learning-create')), findsNothing);
 
     await tester.tap(find.byKey(const Key('nav-profile')));
     await tester.pumpAndSettle();
@@ -187,9 +220,54 @@ void main() {
     expect(find.text('Verified scholar'), findsOneWidget);
   });
 
+  testWidgets('Student posts a learning request through both form steps', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final api = _FakeAuthApi();
+    final learning = _FakeLearningApi();
+    await tester.pumpWidget(QuranConnectApp(api: api, learningApi: learning));
+    await _enterSignIn(tester);
+    Future<void> tap(String key) async {
+      final finder = find.byKey(Key(key));
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+    Future<void> enter(String key, String text) async {
+      final finder = find.byKey(Key(key));
+      await tester.ensureVisible(finder);
+      await tester.enterText(finder, text);
+      await tester.pump();
+    }
+    await tap('nav-requests');
+    await tap('learning-create');
+    await enter('request-title', 'Learn Tajweed');
+    await tap('request-course');
+    await tester.tap(find.text('Tajweed').last);
+    await tester.pumpAndSettle();
+    await enter('request-description', 'Help with Quran pronunciation.');
+    await tap('request-gender');
+    await tester.tap(find.text('Any').last);
+    await tester.pumpAndSettle();
+    await tap('request-next');
+    await enter('request-start', '17:00');
+    await enter('request-end', '18:00');
+    await enter('request-budget-min', '10.00');
+    await enter('request-budget-max', '20.00');
+    await tap('request-submit');
+    expect(learning.lastDraft?.title, 'Learn Tajweed');
+    expect(learning.lastDraft?.course, 'Tajweed');
+    expect(learning.lastDraft?.budgetMax, '20.00');
+    expect(find.text('Learn Tajweed'), findsOneWidget);
+    await tap('learning-request-42');
+    expect(find.text('Request details'), findsOneWidget);
+    expect(find.text('Learn Tajweed'), findsOneWidget);
+  });
+
   testWidgets('Invalid login stays on the sign-in form', (tester) async {
     final api = _FakeAuthApi(rejectLogin: true);
-    await tester.pumpWidget(QuranConnectApp(api: api));
+    await tester.pumpWidget(QuranConnectApp(api: api, learningApi: _FakeLearningApi()));
     await _enterSignIn(tester);
     expect(find.byKey(const Key('auth-error')), findsOneWidget);
     expect(find.text('Invalid credentials.'), findsOneWidget);

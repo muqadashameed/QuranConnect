@@ -1,19 +1,23 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/auth_api.dart';
+import '../learning/learning_api.dart';
 import '../theme.dart';
 import 'dashboard.dart';
+import 'learning_requests.dart';
 
 /// Signed-in navigation for both student and scholar roles.
 class AccountScreen extends StatefulWidget {
   const AccountScreen({
     super.key,
     required this.api,
+    required this.learningApi,
     required this.session,
     required this.signedOutBuilder,
   });
 
   final AuthApi api;
+  final LearningApi learningApi;
   final AuthSession session;
   final WidgetBuilder signedOutBuilder;
 
@@ -34,6 +38,7 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   void _leave() {
+    if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil<void>(
       MaterialPageRoute(builder: widget.signedOutBuilder),
       (_) => false,
@@ -108,11 +113,12 @@ class _AccountScreenState extends State<AccountScreen> {
       _ => 'QuranConnect',
     };
     final body = switch (_selectedTab) {
-      1 => ModulePendingView(
-        icon: scholar ? Icons.work_outline : Icons.assignment_outlined,
-        description: scholar
-            ? 'Open learning requests will appear here once job browsing is connected to the API.'
-            : 'Post learning requests, view proposals, and manage awarded requests once the API is connected.',
+      1 => LearningRequestsScreen(
+        api: widget.learningApi,
+        token: widget.session.token,
+        scholar: scholar,
+        requiresVerification: _account.requiresVerification,
+        onUnauthorized: _leave,
       ),
       2 => const ModulePendingView(
         icon: Icons.chat_bubble_outline,
