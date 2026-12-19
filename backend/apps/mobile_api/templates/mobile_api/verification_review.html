@@ -1,0 +1,22 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+  <p><a href="{{ back_url }}">Back to scholar details</a></p>
+  <div class="module">
+    <h2>{{ profile.user.username }}</h2>
+    <p>Qualification: {{ profile.higher_qualification }}</p>
+    <p>Institute: {{ profile.institute_name }}</p>
+    <p>Experience (years): {{ profile.teaching_experience }}</p>
+    <p>Subjects: {{ profile.subjects|default:"Not provided" }}</p>
+    <p>
+      {% if certificate_url %}<a href="{{ certificate_url }}">Download certificate</a>{% else %}Certificate unavailable{% endif %}
+      |
+      {% if identity_url %}<a href="{{ identity_url }}">Download identity image</a>{% else %}Identity image unavailable{% endif %}
+    </p>
+  </div>
+  <p>Review the documents before approving. Treat uploads as untrusted files and open them only in an appropriate viewer.</p>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <div class="submit-row"><input type="submit" value="Save decision" class="default"></div>
+  </form>
+{% endblock %}
