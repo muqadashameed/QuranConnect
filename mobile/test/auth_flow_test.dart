@@ -172,11 +172,18 @@ void main() {
       requiresVerification: false,
       verificationStatus: 'approved',
     );
+    final profile = find.byKey(const Key('account-profile'));
     final refresh = find.byKey(const Key('account-refresh'));
-    await tester.ensureVisible(refresh);
-    await tester.tap(refresh);
+    // Scroll the profile, not the enclosing scaffold: the bottom navigation
+    // occupies part of the test viewport.
+    await tester.drag(profile, const Offset(0, -500));
+    await tester.pumpAndSettle();
+    expect(refresh.hitTestable(), findsOneWidget);
+    await tester.tap(refresh.hitTestable());
     await tester.pumpAndSettle();
     expect(api.refreshCount, 1);
+    await tester.drag(profile, const Offset(0, 500));
+    await tester.pumpAndSettle();
     expect(find.text('Verified scholar'), findsOneWidget);
   });
 
