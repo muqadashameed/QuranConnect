@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../auth/auth_api.dart';
 import '../theme.dart';
+import 'account.dart';
 
 enum AccountRole {
   student('Student', 'student', Icons.school_outlined,
@@ -51,7 +53,9 @@ class _PageFrame extends StatelessWidget {
 }
 
 class WelcomeScreen extends StatelessWidget {
-  const WelcomeScreen({super.key});
+  const WelcomeScreen({super.key, this.api = const DjangoAuthApi()});
+
+  final AuthApi api;
 
   @override
   Widget build(BuildContext context) {
@@ -126,13 +130,13 @@ class WelcomeScreen extends StatelessWidget {
         const SizedBox(height: 32),
         FilledButton(
           key: const Key('welcome-create'),
-          onPressed: () => _open(context, const RoleSelectionScreen()),
+          onPressed: () => _open(context, RoleSelectionScreen(api: api)),
           child: const Text('Create an account'),
         ),
         const SizedBox(height: 12),
         OutlinedButton(
           key: const Key('welcome-signin'),
-          onPressed: () => _open(context, const AuthScreen()),
+          onPressed: () => _open(context, AuthScreen(api: api)),
           child: const Text('Sign in'),
         ),
       ],
@@ -141,7 +145,9 @@ class WelcomeScreen extends StatelessWidget {
 }
 
 class RoleSelectionScreen extends StatefulWidget {
-  const RoleSelectionScreen({super.key});
+  const RoleSelectionScreen({super.key, required this.api});
+
+  final AuthApi api;
 
   @override
   State<RoleSelectionScreen> createState() => _RoleSelectionScreenState();
@@ -184,7 +190,7 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen> {
           key: const Key('role-continue'),
           onPressed: _selected == null
               ? null
-              : () => _open(context, AuthScreen(role: _selected!)),
+              : () => _open(context, AuthScreen(role: _selected!, api: widget.api)),
           child: const Text('Continue'),
         ),
       ],
@@ -268,7 +274,17 @@ class _RoleOption extends StatelessWidget {
 }
 
 class AuthScreen extends StatefulWidget {
-  const AuthScreen({super.key, this.role});
+  const AuthScreen({
+    super.key,
+    this.role,
+    required this.api,
+    this.initialUsername = '',
+    this.registrationSucceeded = false,
+  });
+
+  final AuthApi api;
+  final String initialUsername;
+  final bool registrationSucceeded;
 
   // A null role means sign-in. Registration always has a selected role.
   final AccountRole? role;
@@ -280,14 +296,33 @@ class AuthScreen extends StatefulWidget {
 class _AuthScreenState extends State<AuthScreen> {
   final _formKey = GlobalKey<FormState>();
   final _password = TextEditingController();
+  final _confirmation = TextEditingController();
+  final _firstName = TextEditingController();
+  final _lastName = TextEditingController();
+  final _emailController = TextEditingController();
+  late final TextEditingController _username;
+  String? _gender;
+  String? _error;
+  bool _busy = false;
   bool _hidePassword = true;
   bool _hideConfirmation = true;
 
   bool get _register => widget.role != null;
 
   @override
+  void initState() {
+    super.initState();
+    _username = TextEditingController(text: widget.initialUsername);
+  }
+
+  @override
   void dispose() {
     _password.dispose();
+    _confirmation.dispose();
+    _firstName.dispose();
+    _lastName.dispose();
+    _emailController.dispose();
+    _username.dispose();
     super.dispose();
   }
 
@@ -308,19 +343,64 @@ class _AuthScreenState extends State<AuthScreen> {
     return null;
   }
 
-  void _submit() {
-    if (!_formKey.currentState!.validate()) return;
+  Future<void> _submit() async {
+    if (_busy || !_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Preview validated. Account services are not connected yet.'),
-      ),
-    );
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      if (_register) {
+        final account = await widget.api.register(Registration(
+          firstName: _firstName.text.trim(),
+          lastName: _lastName.text.trim(),
+          username: _username.text.trim(),
+          email: _emailController.text.trim(),
+          gender: _gender!,
+          role: widget.role!.apiValue,
+          password: _password.text,
+          confirmPassword: _confirmation.text,
+        ));
+        if (!mounted) return;
+        _password.clear();
+        _confirmation.clear();
+        final api = widget.api;
+        Navigator.of(context).pushAndRemoveUntil<void>(
+          MaterialPageRoute(builder: (_) => AuthScreen(
+            api: api,
+            initialUsername: account.username,
+            registrationSucceeded: true,
+          )),
+          (route) => route.isFirst,
+        );
+      } else {
+        final session = await widget.api.login(
+          _username.text.trim(), _password.text,
+        );
+        if (!mounted) return;
+        _password.clear();
+        final api = widget.api;
+        Navigator.of(context).pushAndRemoveUntil<void>(
+          MaterialPageRoute(builder: (_) => AccountScreen(
+            api: api,
+            session: session,
+            signedOutBuilder: (_) => WelcomeScreen(api: api),
+          )),
+          (_) => false,
+        );
+      }
+    } on AuthException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Widget _field({
     required String label,
     required String keyName,
+    required TextEditingController controller,
     TextInputType? keyboardType,
     String? Function(String?)? validator,
   }) {
@@ -328,6 +408,8 @@ class _AuthScreenState extends State<AuthScreen> {
       padding: const EdgeInsets.only(bottom: 16),
       child: TextFormField(
         key: Key(keyName),
+        controller: controller,
+        enabled: !_busy,
         decoration: InputDecoration(labelText: label),
         keyboardType: keyboardType,
         textInputAction: TextInputAction.next,
@@ -353,9 +435,13 @@ class _AuthScreenState extends State<AuthScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        const Text(
-          'UI preview only. Use test information; nothing is sent or saved.',
-          style: TextStyle(color: quranMuted, fontSize: 14, height: 1.45),
+        Text(
+          widget.registrationSucceeded
+              ? 'Your account has been created. Sign in to continue.'
+              : _register
+                  ? 'Enter your details to get started.'
+                  : 'Sign in with your QuranConnect account.',
+          style: const TextStyle(color: quranMuted, fontSize: 14, height: 1.45),
         ),
         const SizedBox(height: 24),
         Form(
@@ -364,14 +450,15 @@ class _AuthScreenState extends State<AuthScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (_register) ...[
-                _field(label: 'First name', keyName: 'first-name'),
-                _field(label: 'Last name', keyName: 'last-name'),
+                _field(label: 'First name', keyName: 'first-name', controller: _firstName),
+                _field(label: 'Last name', keyName: 'last-name', controller: _lastName),
               ],
-              _field(label: 'Username', keyName: 'username'),
+              _field(label: 'Username', keyName: 'username', controller: _username),
               if (_register) ...[
                 _field(
                   label: 'Email address',
                   keyName: 'email',
+                  controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
                   validator: _email,
                 ),
@@ -384,7 +471,7 @@ class _AuthScreenState extends State<AuthScreen> {
                     DropdownMenuItem(value: 'female', child: Text('Female')),
                     DropdownMenuItem(value: 'other', child: Text('Other')),
                   ],
-                  onChanged: (_) {},
+                  onChanged: _busy ? null : (value) => setState(() => _gender = value),
                   validator: _required,
                 ),
                 const SizedBox(height: 16),
@@ -392,6 +479,7 @@ class _AuthScreenState extends State<AuthScreen> {
               TextFormField(
                 key: const Key('password'),
                 controller: _password,
+                enabled: !_busy,
                 obscureText: _hidePassword,
                 autocorrect: false,
                 enableSuggestions: false,
@@ -412,6 +500,8 @@ class _AuthScreenState extends State<AuthScreen> {
                 const SizedBox(height: 16),
                 TextFormField(
                   key: const Key('confirm-password'),
+                  controller: _confirmation,
+                  enabled: !_busy,
                   obscureText: _hideConfirmation,
                   autocorrect: false,
                   enableSuggestions: false,
@@ -437,10 +527,24 @@ class _AuthScreenState extends State<AuthScreen> {
                 ),
               ],
               const SizedBox(height: 24),
+              if (_error != null) ...[
+                Text(
+                  _error!,
+                  key: const Key('auth-error'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+                const SizedBox(height: 12),
+              ],
               FilledButton(
                 key: const Key('auth-submit'),
-                onPressed: _submit,
-                child: Text(_register ? 'Create account' : 'Sign in'),
+                onPressed: _busy ? null : _submit,
+                child: _busy
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(_register ? 'Create account' : 'Sign in'),
               ),
             ],
           ),
