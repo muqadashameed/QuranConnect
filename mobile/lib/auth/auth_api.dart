@@ -158,19 +158,25 @@ class DjangoAuthApi implements AuthApi {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
     try {
       return await (() async {
-      final request = await client.openUrl(method, uri);
-      request.followRedirects = false;
-      headers.forEach((name, value) => request.headers.set(name, value));
-      if (body != null) request.add(utf8.encode(body));
-      final response = await request.close();
-      final buffer = <int>[];
-      await for (final chunk in response) {
-        buffer.addAll(chunk);
-        if (buffer.length > 1024 * 1024) {
-          throw const AuthException('The server response is too large.');
+        final request = await client.openUrl(method, uri);
+        request.followRedirects = false;
+        headers.forEach((name, value) => request.headers.set(name, value));
+
+        // Django's WSGI development server needs the byte length of JSON
+        // bodies. Do not send the payload using chunked transfer encoding.
+        final bytes = body == null ? <int>[] : utf8.encode(body);
+        request.contentLength = bytes.length;
+        if (bytes.isNotEmpty) request.add(bytes);
+
+        final response = await request.close();
+        final buffer = <int>[];
+        await for (final chunk in response) {
+          buffer.addAll(chunk);
+          if (buffer.length > 1024 * 1024) {
+            throw const AuthException('The server response is too large.');
+          }
         }
-      }
-      return AuthResponse(response.statusCode, utf8.decode(buffer));
+        return AuthResponse(response.statusCode, utf8.decode(buffer));
       })().timeout(const Duration(seconds: 18));
     } finally {
       client.close(force: true);
