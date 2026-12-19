@@ -54,5 +54,6 @@ user management. The old manually approved demo account is not a new submission.
 Use a new disposable scholar to test. The original web URL configuration
 and original database remain outside this mobile admin workflow.
 
-Mobile document picking and the scholar verification screen are the next
-client-side integration. Use the API tests for the backend review flow.
+The Flutter client now connects this API through the scholar verification screen.
+See [mobile testing instructions](../mobile/README.md#testing-scholar-verification).
+Use the API tests for the backend review flow.

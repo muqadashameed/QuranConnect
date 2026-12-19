@@ -198,7 +198,7 @@ class JsonApiClient {
       return 'This item is no longer available.';
     }
     if (response.statusCode == 409) {
-      return 'Verification has already been submitted. Refresh to see its status.';
+      return 'This action conflicts with the current status. Refresh and try again.';
     }
     if (response.statusCode == 413) {
       return 'Each document must be 5 MB or smaller.';

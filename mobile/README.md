@@ -43,11 +43,12 @@ flutter run --dart-define=QURANCONNECT_API_BASE_URL=https://your-api.example/api
 - Live account status, scholar verification status, refresh and sign-out
 - Connected learning request lists, two-step student posting, pagination and request details; scholars browse open jobs
 - Verified scholar proposal submission, received proposal review for the owning student, and a paginated My proposals screen
-- Student notification bell, unread count and inbox linked to received proposals
+- Student proposal notifications and scholar verification decision notifications with unread counts
+- Scholar verification form, native document selection, server review status and admin feedback
 - Clearly marked module previews for scholar search, AI tutor, recitation, messages and wallet
 
 The token is held only in memory. Restarting the app requires signing in again.
-Secure persistent session storage, scholar document verification, proposal awarding, messaging, wallet and AI services are subsequent milestones. The dashboard navigation follows the approved FYP student request / scholar proposal workflow; no placeholder module displays fabricated backend data. The isolated
+Secure persistent session storage, proposal awarding, messaging, wallet and AI services are subsequent milestones. The dashboard navigation follows the approved FYP student request / scholar proposal workflow; no placeholder module displays fabricated backend data. The isolated
 backend and local HTTP connection are not production deployments.
 
 ## Code organization
@@ -55,6 +56,7 @@ backend and local HTTP connection are not production deployments.
 - `lib/api/`: shared JSON networking and error handling
 - `lib/auth/`: authentication models and calls
 - `lib/learning/`: typed learning request and proposal models and calls
+- `lib/verification/`: typed verification API and native document selection
 - `lib/screens/`: onboarding, authentication and signed-in account
 - `lib/theme.dart`: shared QuranConnect visual theme
 - `test/`: widget and API contract tests
@@ -69,7 +71,7 @@ can browse. The scholar's **My proposals** dashboard tile shows submission
 status even after a request is no longer open. The server prevents duplicate
 submissions and enforces account ownership.
 
-Document verification and awarding are separate milestones. No money is
+Document verification is connected; awarding remains a separate milestone. No money is
 deducted on proposal submission, and no award control is displayed until the
 wallet and escrow implementation is available.
 
@@ -84,3 +86,21 @@ manual refresh and pagination, and opening a linked alert marks it read and
 shows the received proposals. Only the recipient can read or mark an alert.
 This is an in-app notification inbox; background/device push notifications
 are not configured.
+
+## Testing scholar verification
+
+Follow [the private admin review guide](../backend/MOBILE_VERIFICATION.md).
+Use a new disposable scholar; the previously manually approved account cannot
+submit again. In Android, run `flutter pub get` and restart the app (native file
+picker plugin changes require a rebuild, not hot reload). Open **View verification**
+from the scholar home or profile. Supply qualification, institute, years of
+experience and optional subjects, then select a certificate (PDF/JPEG/PNG) and
+identity image (JPEG/PNG). Each file must be non-empty and at most 5 MiB.
+
+Submit, confirm the pending state and open the local Django admin on the Mac.
+Review both attachments, then approve or reject with feedback. The scholar may
+refresh verification status or open the decision notification from the bell.
+Returning to the dashboard refreshes the authenticated account so approved
+scholars can submit proposals. Pending/approved submissions are read-only;
+rejected scholars must select both documents again. Never use real identity
+information on local HTTP. The picker can create temporary OS-managed copies.
