@@ -41,15 +41,18 @@ flutter run --dart-define=QURANCONNECT_API_BASE_URL=https://your-api.example/api
 - Username/password sign-in and 24-hour token sessions
 - Role-specific student and scholar dashboards with Home, Requests/Jobs, Messages and Profile navigation
 - Live account status, scholar verification status, refresh and sign-out
-- Clearly marked module previews for learning requests, proposals, scholar search, AI tutor, recitation, messages and wallet
+- Connected learning request lists, two-step student posting, pagination and request details; scholars browse open jobs
+- Clearly marked module previews for proposals, scholar search, AI tutor, recitation, messages and wallet
 
 The token is held only in memory. Restarting the app requires signing in again.
-Secure persistent session storage, scholar document verification, live learning requests and proposals, messaging, wallet and AI services are subsequent milestones. The dashboard navigation follows the approved FYP student request / scholar proposal workflow; no placeholder module displays fabricated backend data. The isolated
+Secure persistent session storage, scholar document verification, proposal submission and awarding, messaging, wallet and AI services are subsequent milestones. The dashboard navigation follows the approved FYP student request / scholar proposal workflow; no placeholder module displays fabricated backend data. The isolated
 backend and local HTTP connection are not production deployments.
 
 ## Code organization
 
-- `lib/auth/`: typed API models, networking and error handling
+- `lib/api/`: shared JSON networking and error handling
+- `lib/auth/`: authentication models and calls
+- `lib/learning/`: typed learning request models and calls
 - `lib/screens/`: onboarding, authentication and signed-in account
 - `lib/theme.dart`: shared QuranConnect visual theme
 - `test/`: widget and API contract tests

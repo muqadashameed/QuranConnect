@@ -37,5 +37,4 @@ On Android Emulator the host loopback address is 10.0.2.2. Use only disposable t
 credentials over local HTTP. Do not expose the development server to other devices.
 Before production: use HTTPS, production settings, secure mobile token storage, robust
 rate limiting and monitoring, secret management, and audit the existing authentication,
-email verification/uniqueness, and scholar approval workflows. The local settings do not
-load booking, messaging, payment, AI or other web modules.
+email verification/uniqueness, and scholar approval workflows. The local settings also load the bookings models for the [learning request API](MOBILE_LEARNING.md). Messaging, payments, AI and the other web modules remain disabled.
