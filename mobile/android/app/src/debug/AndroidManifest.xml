@@ -4,4 +4,6 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Local Django development only; release builds require HTTPS. -->
+    <application android:usesCleartextTraffic="true"/>
 </manifest>
