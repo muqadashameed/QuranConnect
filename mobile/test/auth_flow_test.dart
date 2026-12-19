@@ -7,6 +7,9 @@ import 'package:quranconnect/learning/learning_api.dart';
 class _FakeLearningApi implements LearningApi {
   final List<LearningRequest> requests = [];
   LearningRequestDraft? lastDraft;
+  final List<Proposal> proposals = [];
+  ProposalDraft? lastProposalDraft;
+  AuthException? proposalError;
 
   @override
   Future<LearningRequestPage> listRequests(String token, {int page = 1}) async =>
@@ -32,6 +35,41 @@ class _FakeLearningApi implements LearningApi {
     );
     requests.add(request);
     return request;
+  }
+  @override
+  Future<ProposalPage> listProposals(
+    String token, {
+    int? requestId,
+    int page = 1,
+  }) async {
+    final items = proposals.where((p) => requestId == null || p.jobId == requestId).toList();
+    return ProposalPage(proposals: items, count: items.length, hasNext: false);
+  }
+
+  @override
+  Future<Proposal> createProposal(
+    String token,
+    int requestId,
+    ProposalDraft draft,
+  ) async {
+    final error = proposalError;
+    if (error != null) throw error;
+    lastProposalDraft = draft;
+    final job = await getRequest(token, requestId);
+    final proposal = Proposal(
+      id: 101,
+      jobId: requestId,
+      jobTitle: job.title,
+      jobStatus: job.status,
+      scholarName: 'Test Scholar',
+      hourlyRate: draft.hourlyRate,
+      proposalText: draft.proposalText,
+      availability: draft.availability.isEmpty ? 'To be discussed' : draft.availability,
+      status: 'Pending',
+      createdAt: DateTime(2026, 12, 19),
+    );
+    proposals.add(proposal);
+    return proposal;
   }
 }
 

@@ -178,6 +178,9 @@ class JsonApiClient {
             'end_time': 'End time',
             'budget_min': 'Minimum budget',
             'budget_max': 'Maximum budget',
+            'hourly_rate': 'Hourly rate',
+            'proposal_text': 'Proposal',
+            'availability': 'Availability',
           };
           for (final entry in labels.entries) {
             final value = body[entry.key];

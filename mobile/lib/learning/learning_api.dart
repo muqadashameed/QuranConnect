@@ -99,10 +99,82 @@ class LearningRequestDraft {
   };
 }
 
+
+class Proposal {
+  const Proposal({
+    required this.id,
+    required this.jobId,
+    required this.jobTitle,
+    required this.jobStatus,
+    required this.scholarName,
+    required this.hourlyRate,
+    required this.proposalText,
+    required this.availability,
+    required this.status,
+    required this.createdAt,
+  });
+
+  factory Proposal.fromJson(Map<String, dynamic> json) => Proposal(
+    id: json['id'] as int,
+    jobId: json['job_id'] as int,
+    jobTitle: json['job_title'] as String,
+    jobStatus: json['job_status'] as String,
+    scholarName: json['scholar_name'] as String,
+    hourlyRate: json['hourly_rate'] as String,
+    proposalText: json['proposal_text'] as String,
+    availability: json['availability'] as String,
+    status: json['status'] as String,
+    createdAt: DateTime.parse(json['created_at'] as String),
+  );
+
+  final int id;
+  final int jobId;
+  final String jobTitle;
+  final String jobStatus;
+  final String scholarName;
+  final String hourlyRate;
+  final String proposalText;
+  final String availability;
+  final String status;
+  final DateTime createdAt;
+}
+
+class ProposalPage {
+  const ProposalPage({
+    required this.proposals,
+    required this.count,
+    required this.hasNext,
+  });
+
+  final List<Proposal> proposals;
+  final int count;
+  final bool hasNext;
+}
+
+class ProposalDraft {
+  const ProposalDraft({
+    required this.hourlyRate,
+    required this.proposalText,
+    required this.availability,
+  });
+
+  final String hourlyRate;
+  final String proposalText;
+  final String availability;
+
+  Map<String, String> toJson() => {
+    'hourly_rate': hourlyRate,
+    'proposal_text': proposalText,
+    if (availability.trim().isNotEmpty) 'availability': availability.trim(),
+  };
+}
+
 abstract interface class LearningApi {
   Future<LearningRequestPage> listRequests(String token, {int page = 1});
   Future<LearningRequest> getRequest(String token, int id);
   Future<LearningRequest> createRequest(String token, LearningRequestDraft draft);
+  Future<ProposalPage> listProposals(String token, {int? requestId, int page = 1});
+  Future<Proposal> createProposal(String token, int requestId, ProposalDraft draft);
 }
 
 class DjangoLearningApi implements LearningApi {
@@ -160,4 +232,48 @@ class DjangoLearningApi implements LearningApi {
         'POST', '../learning/requests/', expectedStatus: 201,
         token: token, data: draft.toJson(),
       ));
+
+  Proposal _parseProposal(Map<String, dynamic> json) {
+    try {
+      return Proposal.fromJson(json);
+    } on FormatException {
+      throw const AuthException('The server returned an invalid proposal.');
+    } on TypeError {
+      throw const AuthException('The server returned an invalid proposal.');
+    }
+  }
+
+  @override
+  Future<ProposalPage> listProposals(
+    String token, {
+    int? requestId,
+    int page = 1,
+  }) async {
+    final endpoint = requestId == null
+        ? '../learning/proposals/'
+        : '../learning/requests/$requestId/proposals/';
+    final json = await _client.request(
+      'GET', '$endpoint?page=$page', expectedStatus: 200, token: token,
+    );
+    try {
+      final results = json['results'] as List<dynamic>;
+      return ProposalPage(
+        proposals: results.map((item) => _parseProposal(item as Map<String, dynamic>)).toList(),
+        count: json['count'] as int,
+        hasNext: json['next'] != null,
+      );
+    } on TypeError {
+      throw const AuthException('The server returned an invalid proposal list.');
+    }
+  }
+
+  @override
+  Future<Proposal> createProposal(
+    String token,
+    int requestId,
+    ProposalDraft draft,
+  ) async => _parseProposal(await _client.request(
+    'POST', '../learning/requests/$requestId/proposals/',
+    expectedStatus: 201, token: token, data: draft.toJson(),
+  ));
 }
