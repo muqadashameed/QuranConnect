@@ -56,8 +56,13 @@ void main() {
     await openChat(tester, api, MessageSendSession());
     expect(find.byKey(const Key('chat-message-1')), findsOneWidget);
     expect(api.readThrough, [1]);
+    final sendButton = find.byKey(const Key('chat-send'));
+    expect(tester.widget<IconButton>(sendButton).onPressed, isNull);
     await tester.enterText(find.byKey(const Key('chat-input')), 'Hello');
-    await tester.tap(find.byKey(const Key('chat-send')));
+    // onChanged schedules a rebuild; the previously rendered button is disabled.
+    await tester.pump();
+    expect(tester.widget<IconButton>(sendButton).onPressed, isNotNull);
+    await tester.tap(sendButton);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('chat-message-2')), findsOneWidget);
     expect(api.messages.last.body, 'Hello');
@@ -68,13 +73,22 @@ void main() {
   testWidgets('Retry keeps one logical message after a lost response', (tester) async {
     final api = FakeMessagingApi(hasChat: true)..loseNextResponse = true;
     await openChat(tester, api, MessageSendSession());
+    final sendButton = find.byKey(const Key('chat-send'));
+    expect(tester.widget<IconButton>(sendButton).onPressed, isNull);
     await tester.enterText(find.byKey(const Key('chat-input')), 'Hello');
-    await tester.tap(find.byKey(const Key('chat-send')));
+    // onChanged schedules a rebuild; the previously rendered button is disabled.
+    await tester.pump();
+    expect(tester.widget<IconButton>(sendButton).onPressed, isNotNull);
+    await tester.tap(sendButton);
     await tester.pumpAndSettle();
     expect(find.text('Delivery was not confirmed. Retry the same message to avoid duplicates.'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('chat-send')));
+    expect(api.messages, hasLength(1));
+    expect(api.requestIds, hasLength(1));
+    expect(tester.widget<IconButton>(sendButton).onPressed, isNotNull);
+    await tester.tap(sendButton);
     await tester.pumpAndSettle();
     expect(api.messages, hasLength(1));
+    expect(api.requestIds, hasLength(2));
     expect(api.requestIds.toSet(), hasLength(1));
     expect(find.byKey(const Key('chat-message-1')), findsOneWidget);
     await closeScreen(tester);
