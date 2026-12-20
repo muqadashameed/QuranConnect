@@ -114,6 +114,7 @@ class JsonApiClient {
     String method,
     String endpoint, {
     required int expectedStatus,
+    Set<int> additionalExpectedStatuses = const {},
     Map<String, String>? data,
     String? token,
   }) async {
@@ -130,6 +131,7 @@ class JsonApiClient {
         data == null ? null : jsonEncode(data),
       ),
       expectedStatus,
+      additionalExpectedStatuses: additionalExpectedStatuses,
     );
   }
 
@@ -153,8 +155,9 @@ class JsonApiClient {
 
   Future<Map<String, dynamic>> _send(
     Future<AuthResponse> Function() send,
-    int expectedStatus,
-  ) async {
+    int expectedStatus, {
+    Set<int> additionalExpectedStatuses = const {},
+  }) async {
     final AuthResponse response;
     try {
       response = await send().timeout(const Duration(seconds: 20));
@@ -165,13 +168,14 @@ class JsonApiClient {
     } on FormatException {
       throw const AuthException('The server returned an invalid response.');
     }
-    if (response.statusCode != expectedStatus) {
+    if (response.statusCode != expectedStatus &&
+        !additionalExpectedStatuses.contains(response.statusCode)) {
       throw AuthException(
         _errorMessage(response),
         statusCode: response.statusCode,
       );
     }
-    if (expectedStatus == 204) return {};
+    if (response.statusCode == 204) return {};
     try {
       return jsonDecode(response.body) as Map<String, dynamic>;
     } on FormatException {
@@ -234,6 +238,8 @@ class JsonApiClient {
             'subjects': 'Subjects',
             'certification': 'Certificate',
             'cnic_image': 'Identity image',
+            'amount': 'Amount',
+            'request_id': 'Deposit request',
           };
           for (final entry in labels.entries) {
             final value = body[entry.key];
