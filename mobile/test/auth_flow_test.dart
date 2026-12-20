@@ -4,10 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quranconnect/auth/auth_api.dart';
 import 'package:quranconnect/main.dart';
+import 'package:quranconnect/messaging/messaging_api.dart';
 import 'package:quranconnect/screens/account.dart';
 import 'package:quranconnect/screens/proposals.dart';
 import 'package:quranconnect/wallet/wallet_api.dart';
 import 'package:quranconnect/learning/learning_api.dart';
+import 'fakes/fake_messaging_api.dart';
 
 class _FakeLearningApi implements LearningApi {
   final List<LearningRequest> requests = [];
@@ -314,9 +316,42 @@ Future<void> _showAwardScreen(
 }
 
 void main() {
+  testWidgets('Message notification opens the linked conversation and clears its unread badge', (tester) async {
+    final messaging = FakeMessagingApi(hasChat: true)..messages.add(ChatMessage(
+      id: 1, body: 'Salaam', isMine: false, isRead: false,
+      createdAt: DateTime.utc(2026, 12, 20),
+    ));
+    final learning = _FakeLearningApi()..notifications.add(LearningNotification(
+      id: 81, type: 'message', title: 'New message', body: 'You have a message',
+      isRead: false, createdAt: DateTime.utc(2026, 12, 20), conversationId: 7,
+    ));
+    await tester.pumpWidget(QuranConnectApp(
+      api: _FakeAuthApi(), learningApi: learning, messagingApi: messaging,
+    ));
+    await _enterSignIn(tester);
+    expect(find.byKey(const Key('messages-unread-count')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('notifications-button')));
+    await tester.pumpAndSettle();
+    final alert = find.byKey(const Key('notification-81'));
+    await tester.ensureVisible(alert);
+    await tester.tap(alert);
+    await tester.pumpAndSettle();
+    expect(find.text('Test scholar'), findsOneWidget);
+    expect(find.byKey(const Key('chat-message-1')), findsOneWidget);
+    expect(messaging.readThrough, [1]);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('messages-unread-count')), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+
   testWidgets('Student registration submits details and opens sign-in', (tester) async {
     final api = _FakeAuthApi();
-    await tester.pumpWidget(QuranConnectApp(api: api, learningApi: _FakeLearningApi()));
+    await tester.pumpWidget(QuranConnectApp(messagingApi: FakeMessagingApi(), api: api, learningApi: _FakeLearningApi()));
     Future<void> tapKey(String key) async {
       final finder = find.byKey(Key(key));
       await tester.ensureVisible(finder);
@@ -352,7 +387,7 @@ void main() {
 
   testWidgets('Successful login opens the account and signs out', (tester) async {
     final api = _FakeAuthApi();
-    await tester.pumpWidget(QuranConnectApp(api: api, learningApi: _FakeLearningApi()));
+    await tester.pumpWidget(QuranConnectApp(messagingApi: FakeMessagingApi(), api: api, learningApi: _FakeLearningApi()));
     await _enterSignIn(tester);
     expect(api.signedInUsername, 'learner');
     expect(find.text('Student account'), findsOneWidget);
@@ -368,7 +403,7 @@ void main() {
 
   testWidgets('Student home opens learning requests and messages', (tester) async {
     final api = _FakeAuthApi();
-    await tester.pumpWidget(QuranConnectApp(api: api, learningApi: _FakeLearningApi()));
+    await tester.pumpWidget(QuranConnectApp(messagingApi: FakeMessagingApi(), api: api, learningApi: _FakeLearningApi()));
     await _enterSignIn(tester);
     expect(find.byKey(const Key('student-dashboard')), findsOneWidget);
     expect(find.byKey(const Key('scholar-dashboard')), findsNothing);
@@ -381,7 +416,7 @@ void main() {
     expect(find.text('No learning requests yet'), findsOneWidget);
     await tester.tap(find.byKey(const Key('nav-messages')));
     await tester.pumpAndSettle();
-    expect(find.text('Not connected yet'), findsOneWidget);
+    expect(find.text('No conversations yet'), findsOneWidget);
     await tester.tap(find.byKey(const Key('nav-home')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('student-dashboard')), findsOneWidget);
@@ -398,7 +433,7 @@ void main() {
       requiresVerification: true,
       verificationStatus: 'unverified',
     ));
-    await tester.pumpWidget(QuranConnectApp(api: api, learningApi: _FakeLearningApi()));
+    await tester.pumpWidget(QuranConnectApp(messagingApi: FakeMessagingApi(), api: api, learningApi: _FakeLearningApi()));
     await _enterSignIn(tester);
     expect(find.byKey(const Key('scholar-dashboard')), findsOneWidget);
     expect(find.byKey(const Key('student-dashboard')), findsNothing);
@@ -442,7 +477,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final api = _FakeAuthApi();
     final learning = _FakeLearningApi();
-    await tester.pumpWidget(QuranConnectApp(api: api, learningApi: learning));
+    await tester.pumpWidget(QuranConnectApp(messagingApi: FakeMessagingApi(), api: api, learningApi: learning));
     await _enterSignIn(tester);
     Future<void> tap(String key) async {
       final finder = find.byKey(Key(key));
@@ -484,7 +519,7 @@ void main() {
 
   testWidgets('Invalid login stays on the sign-in form', (tester) async {
     final api = _FakeAuthApi(rejectLogin: true);
-    await tester.pumpWidget(QuranConnectApp(api: api, learningApi: _FakeLearningApi()));
+    await tester.pumpWidget(QuranConnectApp(messagingApi: FakeMessagingApi(), api: api, learningApi: _FakeLearningApi()));
     await _enterSignIn(tester);
     expect(find.byKey(const Key('auth-error')), findsOneWidget);
     expect(find.text('Invalid credentials.'), findsOneWidget);
@@ -497,7 +532,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final auth = _FakeAuthApi(currentAccount: _approvedScholar);
     final learning = _FakeLearningApi()..requests.add(_proposalJob());
-    await tester.pumpWidget(QuranConnectApp(api: auth, learningApi: learning));
+    await tester.pumpWidget(QuranConnectApp(messagingApi: FakeMessagingApi(), api: auth, learningApi: learning));
     await _openRequestProposals(tester);
     await _tapVisible(tester, 'proposal-create');
 
@@ -530,7 +565,7 @@ void main() {
       requiresVerification: true, verificationStatus: 'unverified',
     ));
     final learning = _FakeLearningApi()..requests.add(_proposalJob());
-    await tester.pumpWidget(QuranConnectApp(api: auth, learningApi: learning));
+    await tester.pumpWidget(QuranConnectApp(messagingApi: FakeMessagingApi(), api: auth, learningApi: learning));
     await _openRequestProposals(tester);
     expect(find.byKey(const Key('proposal-verification-required')), findsOneWidget);
     expect(find.byKey(const Key('proposal-create')), findsNothing);
@@ -546,7 +581,7 @@ void main() {
       proposalText: 'I teach beginner Tajweed.', availability: 'Weekday evenings',
       status: 'Pending', createdAt: DateTime(2026, 12, 19),
     ));
-    await tester.pumpWidget(QuranConnectApp(api: _FakeAuthApi(), learningApi: learning));
+    await tester.pumpWidget(QuranConnectApp(messagingApi: FakeMessagingApi(), api: _FakeAuthApi(), learningApi: learning));
     await _openRequestProposals(tester);
     expect(find.text('Received proposals'), findsOneWidget);
     expect(find.text('Test Scholar'), findsOneWidget);
@@ -574,7 +609,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(430, 932));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final learning = _awardFixture();
-    await tester.pumpWidget(QuranConnectApp(api: _FakeAuthApi(), learningApi: learning));
+    await tester.pumpWidget(QuranConnectApp(messagingApi: FakeMessagingApi(), api: _FakeAuthApi(), learningApi: learning));
     await _openRequestProposals(tester);
     await _tapVisible(tester, 'proposal-accept-101');
     await _tapVisible(tester, 'proposal-award-confirm');
@@ -678,7 +713,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final auth = _FakeAuthApi(currentAccount: _approvedScholar);
     final learning = _FakeLearningApi()..requests.add(_proposalJob());
-    await tester.pumpWidget(QuranConnectApp(api: auth, learningApi: learning));
+    await tester.pumpWidget(QuranConnectApp(messagingApi: FakeMessagingApi(), api: auth, learningApi: learning));
     await _openRequestProposals(tester);
     await _tapVisible(tester, 'proposal-create');
     await tester.enterText(find.byKey(const Key('proposal-rate')), '0');
@@ -695,7 +730,7 @@ void main() {
     final learning = _FakeLearningApi()
       ..requests.add(_proposalJob())
       ..proposalError = const AuthException('Conflict', statusCode: 409);
-    await tester.pumpWidget(QuranConnectApp(api: auth, learningApi: learning));
+    await tester.pumpWidget(QuranConnectApp(messagingApi: FakeMessagingApi(), api: auth, learningApi: learning));
     await _openRequestProposals(tester);
     await _tapVisible(tester, 'proposal-create');
     await tester.enterText(find.byKey(const Key('proposal-rate')), '12.50');
@@ -717,7 +752,7 @@ void main() {
       proposalText: 'I can help.', availability: 'Evenings',
       status: 'Pending', createdAt: DateTime(2026, 12, 19),
     ));
-    await tester.pumpWidget(QuranConnectApp(api: _FakeAuthApi(), learningApi: learning));
+    await tester.pumpWidget(QuranConnectApp(messagingApi: FakeMessagingApi(), api: _FakeAuthApi(), learningApi: learning));
     await _enterSignIn(tester);
     expect(find.byKey(const Key('notifications-unread-count')), findsOneWidget);
     await _tapVisible(tester, 'notifications-button');
@@ -738,7 +773,7 @@ void main() {
 
   testWidgets('Student tab navigation refreshes the unread count', (tester) async {
     final learning = _FakeLearningApi();
-    await tester.pumpWidget(QuranConnectApp(api: _FakeAuthApi(), learningApi: learning));
+    await tester.pumpWidget(QuranConnectApp(messagingApi: FakeMessagingApi(), api: _FakeAuthApi(), learningApi: learning));
     await _enterSignIn(tester);
     expect(find.byKey(const Key('notifications-unread-count')), findsNothing);
     learning.notifications.add(_proposalAlert());
@@ -748,7 +783,7 @@ void main() {
 
   testWidgets('Empty student inbox can be refreshed', (tester) async {
     final learning = _FakeLearningApi();
-    await tester.pumpWidget(QuranConnectApp(api: _FakeAuthApi(), learningApi: learning));
+    await tester.pumpWidget(QuranConnectApp(messagingApi: FakeMessagingApi(), api: _FakeAuthApi(), learningApi: learning));
     await _enterSignIn(tester);
     await _tapVisible(tester, 'notifications-button');
     expect(find.text('No notifications yet'), findsOneWidget);
@@ -761,7 +796,7 @@ void main() {
   testWidgets('Inbox reports network errors and supports refresh', (tester) async {
     final learning = _FakeLearningApi()
       ..notificationError = const AuthException('Connection unavailable.');
-    await tester.pumpWidget(QuranConnectApp(api: _FakeAuthApi(), learningApi: learning));
+    await tester.pumpWidget(QuranConnectApp(messagingApi: FakeMessagingApi(), api: _FakeAuthApi(), learningApi: learning));
     await _enterSignIn(tester);
     await _tapVisible(tester, 'notifications-button');
     expect(find.byKey(const Key('notifications-error')), findsOneWidget);
@@ -773,7 +808,7 @@ void main() {
 
   testWidgets('Scholar dashboard shows verification notifications', (tester) async {
     final learning = _FakeLearningApi();
-    await tester.pumpWidget(QuranConnectApp(
+    await tester.pumpWidget(QuranConnectApp(messagingApi: FakeMessagingApi(), 
       api: _FakeAuthApi(currentAccount: _approvedScholar), learningApi: learning,
     ));
     await _enterSignIn(tester);
@@ -788,7 +823,7 @@ void main() {
       final student = account.role == 'student';
       final api = _FakeDashboardWalletApi(student);
       final auth = _FakeAuthApi(currentAccount: account);
-      await tester.pumpWidget(MaterialApp(home: AccountScreen(
+      await tester.pumpWidget(MaterialApp(home: AccountScreen(messagingApi: FakeMessagingApi(),
         api: auth,
         learningApi: _FakeLearningApi(),
         walletApi: api,

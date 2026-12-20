@@ -237,6 +237,7 @@ class LearningNotification {
     required this.isRead,
     required this.createdAt,
     this.requestId,
+    this.conversationId,
   });
 
   factory LearningNotification.fromJson(Map<String, dynamic> json) =>
@@ -248,6 +249,7 @@ class LearningNotification {
         isRead: json['is_read'] as bool,
         createdAt: DateTime.parse(json['created_at'] as String),
         requestId: json['request_id'] as int?,
+        conversationId: json['conversation_id'] as int?,
       );
 
   final int id;
@@ -257,6 +259,7 @@ class LearningNotification {
   final bool isRead;
   final DateTime createdAt;
   final int? requestId;
+  final int? conversationId;
 
   LearningNotification asRead() => LearningNotification(
     id: id,
@@ -266,6 +269,7 @@ class LearningNotification {
     isRead: true,
     createdAt: createdAt,
     requestId: requestId,
+    conversationId: conversationId,
   );
 }
 

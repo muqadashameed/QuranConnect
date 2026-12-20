@@ -12,12 +12,14 @@ class NotificationsScreen extends StatefulWidget {
     required this.token,
     required this.onUnauthorized,
     this.onVerification,
+    this.onConversation,
   });
 
   final LearningApi api;
   final String token;
   final VoidCallback onUnauthorized;
   final Future<void> Function()? onVerification;
+  final Future<void> Function(int)? onConversation;
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -103,11 +105,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         );
       } else if (item.type == 'verification') {
         await widget.onVerification?.call();
+      } else if (item.type == 'message' && item.conversationId != null) {
+        await widget.onConversation?.call(item.conversationId!);
       }
     } on AuthException catch (error) {
       _handleError(error);
     } finally {
-      if (mounted) setState(() => _openingId = null);
+      if (mounted) {
+        setState(() => _openingId = null);
+        if (item.type == 'message' && item.conversationId != null && _error == null) {
+          await _load(1);
+        }
+      }
     }
   }
 
@@ -237,6 +246,9 @@ class _NotificationCard extends StatelessWidget {
                     ] else if (item.type == 'verification') ...[
                       const SizedBox(height: 8),
                       const Text('View verification', style: TextStyle(color: quranBlue, fontWeight: FontWeight.w700)),
+                    ] else if (item.type == 'message' && item.conversationId != null) ...[
+                      const SizedBox(height: 8),
+                      const Text('Open conversation', style: TextStyle(color: quranBlue, fontWeight: FontWeight.w700)),
                     ] else if (!item.isRead) ...[
                       const SizedBox(height: 8),
                       const Text('Mark as read', style: TextStyle(color: quranBlue)),

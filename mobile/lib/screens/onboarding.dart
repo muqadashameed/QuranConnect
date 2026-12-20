@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../auth/auth_api.dart';
 import '../learning/learning_api.dart';
+import '../messaging/messaging_api.dart';
 import '../theme.dart';
 import 'account.dart';
 
@@ -58,10 +59,12 @@ class WelcomeScreen extends StatelessWidget {
     super.key,
     this.api = const DjangoAuthApi(),
     this.learningApi = const DjangoLearningApi(),
+    this.messagingApi = const DjangoMessagingApi(),
   });
 
   final AuthApi api;
   final LearningApi learningApi;
+  final MessagingApi messagingApi;
 
   @override
   Widget build(BuildContext context) {
@@ -136,13 +139,13 @@ class WelcomeScreen extends StatelessWidget {
         const SizedBox(height: 32),
         FilledButton(
           key: const Key('welcome-create'),
-          onPressed: () => _open(context, RoleSelectionScreen(api: api, learningApi: learningApi)),
+          onPressed: () => _open(context, RoleSelectionScreen(api: api, learningApi: learningApi, messagingApi: messagingApi)),
           child: const Text('Create an account'),
         ),
         const SizedBox(height: 12),
         OutlinedButton(
           key: const Key('welcome-signin'),
-          onPressed: () => _open(context, AuthScreen(api: api, learningApi: learningApi)),
+          onPressed: () => _open(context, AuthScreen(api: api, learningApi: learningApi, messagingApi: messagingApi)),
           child: const Text('Sign in'),
         ),
       ],
@@ -151,10 +154,11 @@ class WelcomeScreen extends StatelessWidget {
 }
 
 class RoleSelectionScreen extends StatefulWidget {
-  const RoleSelectionScreen({super.key, required this.api, required this.learningApi});
+  const RoleSelectionScreen({super.key, required this.api, required this.learningApi, this.messagingApi = const DjangoMessagingApi()});
 
   final AuthApi api;
   final LearningApi learningApi;
+  final MessagingApi messagingApi;
 
   @override
   State<RoleSelectionScreen> createState() => _RoleSelectionScreenState();
@@ -197,7 +201,7 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen> {
           key: const Key('role-continue'),
           onPressed: _selected == null
               ? null
-              : () => _open(context, AuthScreen(role: _selected!, api: widget.api, learningApi: widget.learningApi)),
+              : () => _open(context, AuthScreen(role: _selected!, api: widget.api, learningApi: widget.learningApi, messagingApi: widget.messagingApi)),
           child: const Text('Continue'),
         ),
       ],
@@ -286,12 +290,14 @@ class AuthScreen extends StatefulWidget {
     this.role,
     required this.api,
     required this.learningApi,
+    this.messagingApi = const DjangoMessagingApi(),
     this.initialUsername = '',
     this.registrationSucceeded = false,
   });
 
   final AuthApi api;
   final LearningApi learningApi;
+  final MessagingApi messagingApi;
   final String initialUsername;
   final bool registrationSucceeded;
 
@@ -376,10 +382,12 @@ class _AuthScreenState extends State<AuthScreen> {
         _confirmation.clear();
         final api = widget.api;
         final learningApi = widget.learningApi;
+        final messagingApi = widget.messagingApi;
         Navigator.of(context).pushAndRemoveUntil<void>(
           MaterialPageRoute(builder: (_) => AuthScreen(
             api: api,
             learningApi: learningApi,
+            messagingApi: messagingApi,
             initialUsername: account.username,
             registrationSucceeded: true,
           )),
@@ -393,12 +401,14 @@ class _AuthScreenState extends State<AuthScreen> {
         _password.clear();
         final api = widget.api;
         final learningApi = widget.learningApi;
+        final messagingApi = widget.messagingApi;
         Navigator.of(context).pushAndRemoveUntil<void>(
           MaterialPageRoute(builder: (_) => AccountScreen(
             api: api,
             learningApi: learningApi,
+            messagingApi: messagingApi,
             session: session,
-            signedOutBuilder: (_) => WelcomeScreen(api: api, learningApi: learningApi),
+            signedOutBuilder: (_) => WelcomeScreen(api: api, learningApi: learningApi, messagingApi: messagingApi),
           )),
           (_) => false,
         );

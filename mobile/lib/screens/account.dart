@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../auth/auth_api.dart';
 import '../learning/learning_api.dart';
+import '../messaging/messaging_api.dart';
+import 'messaging.dart';
 import '../theme.dart';
 import '../verification/verification_api.dart';
 import '../wallet/wallet_api.dart';
@@ -22,6 +24,7 @@ class AccountScreen extends StatefulWidget {
     required this.signedOutBuilder,
     this.verificationApi = const DjangoVerificationApi(),
     this.walletApi = const DjangoWalletApi(),
+    this.messagingApi = const DjangoMessagingApi(),
   });
 
   final AuthApi api;
@@ -30,6 +33,7 @@ class AccountScreen extends StatefulWidget {
   final WidgetBuilder signedOutBuilder;
   final VerificationApi verificationApi;
   final WalletApi walletApi;
+  final MessagingApi messagingApi;
 
   @override
   State<AccountScreen> createState() => _AccountScreenState();
@@ -44,6 +48,9 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
   int _notificationRefreshVersion = 0;
   bool _leaving = false;
   final _walletDeposits = WalletDepositSession();
+  final _messageSends = MessageSendSession();
+  int _unreadMessages = 0;
+  int _messageRefreshVersion = 0;
 
   @override
   void initState() {
@@ -51,6 +58,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
     _account = widget.session.account;
     WidgetsBinding.instance.addObserver(this);
     _refreshNotifications();
+    _refreshMessageBadge();
   }
 
   @override
@@ -61,13 +69,17 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refreshNotifications();
+    if (state == AppLifecycleState.resumed) {
+      _refreshNotifications();
+      _refreshMessageBadge();
+    }
   }
 
   void _leave() {
     if (!mounted || _leaving) return;
     _leaving = true;
     _notificationRefreshVersion++;
+    _messageRefreshVersion++;
     Navigator.of(context).pushAndRemoveUntil<void>(
       MaterialPageRoute(builder: widget.signedOutBuilder),
       (_) => false,
@@ -119,6 +131,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
   void _selectTab(int index) {
     if (index != _selectedTab) setState(() => _selectedTab = index);
     _refreshNotifications();
+    if (index != 2) _refreshMessageBadge();
   }
 
   Future<void> _refreshNotifications() async {
@@ -139,6 +152,59 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
     }
   }
 
+  Future<void> _refreshMessageBadge() async {
+    if (_leaving) return;
+    final version = ++_messageRefreshVersion;
+    try {
+      final page = await widget.messagingApi.listConversations(widget.session.token);
+      if (mounted && !_leaving && version == _messageRefreshVersion) {
+        setState(() => _unreadMessages = page.unreadCount);
+      }
+    } on AuthException catch (error) {
+      if (mounted && !_leaving && version == _messageRefreshVersion && error.statusCode == 401) {
+        _leave();
+      }
+    }
+  }
+
+  void _updateUnreadMessages(int count) {
+    if (!mounted || _leaving) return;
+    _messageRefreshVersion++;
+    setState(() => _unreadMessages = count);
+  }
+
+  Future<void> _openConversation(int id) async {
+    if (_leaving) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => ChatScreen(
+        api: widget.messagingApi, token: widget.session.token,
+        conversationId: id, sends: _messageSends, onUnauthorized: _leave,
+        onRead: () { _refreshNotifications(); _refreshMessageBadge(); },
+      )),
+    );
+    if (mounted && !_leaving) {
+      await _refreshNotifications();
+      await _refreshMessageBadge();
+    }
+  }
+
+  Widget _messagesIcon(bool selected) => Stack(
+    clipBehavior: Clip.none,
+    children: [
+      Icon(selected ? Icons.chat_bubble : Icons.chat_bubble_outline,
+        color: selected ? quranBlue : null),
+      if (_unreadMessages > 0)
+        Positioned(top: -7, right: -10,
+          child: Container(
+            key: Key(selected ? 'messages-unread-selected' : 'messages-unread-count'),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+            decoration: BoxDecoration(color: quranBlue, borderRadius: BorderRadius.circular(10)),
+            child: Text(_unreadMessages > 99 ? '99+' : '$_unreadMessages',
+              style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+          )),
+    ],
+  );
+
   Future<void> _openNotifications() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(builder: (_) => NotificationsScreen(
@@ -146,6 +212,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
         token: widget.session.token,
         onUnauthorized: _leave,
         onVerification: _account.role == 'tutor' ? _openVerification : null,
+        onConversation: _openConversation,
       )),
     );
     if (mounted) await _refreshNotifications();
@@ -246,9 +313,10 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
         requiresVerification: _account.requiresVerification,
         onUnauthorized: _leave,
       ),
-      2 => const ModulePendingView(
-        icon: Icons.chat_bubble_outline,
-        description: 'Your conversations will appear here once the messaging API is connected.',
+      2 => ConversationInbox(
+        api: widget.messagingApi, token: widget.session.token,
+        onUnauthorized: _leave, onUnreadChanged: _updateUnreadMessages,
+        onOpenConversation: _openConversation,
       ),
       3 => _profile(scholar),
       _ => scholar
@@ -295,10 +363,10 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
             ),
             label: scholar ? 'Jobs' : 'Requests',
           ),
-          const NavigationDestination(
-            key: Key('nav-messages'),
-            icon: Icon(Icons.chat_bubble_outline),
-            selectedIcon: Icon(Icons.chat_bubble, color: quranBlue),
+          NavigationDestination(
+            key: const Key('nav-messages'),
+            icon: _messagesIcon(false),
+            selectedIcon: _messagesIcon(true),
             label: 'Messages',
           ),
           const NavigationDestination(
