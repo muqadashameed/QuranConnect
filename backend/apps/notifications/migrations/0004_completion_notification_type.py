@@ -3,7 +3,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("notifications", "0002_notification_proposal"),
+        ("notifications", "0003_alter_notification_type"),
     ]
 
     operations = [

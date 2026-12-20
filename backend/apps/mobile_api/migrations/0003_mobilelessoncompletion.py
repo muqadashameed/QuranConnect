@@ -5,7 +5,7 @@ import django.db.models.deletion
 class Migration(migrations.Migration):
     dependencies = [
         ("mobile_api", "0002_mobilemessagerequest"),
-        ("notifications", "0003_completion_notification_type"),
+        ("notifications", "0004_completion_notification_type"),
         ("payments", "0002_escrowrecord"),
         ("bookings", "0006_delete_notification"),
     ]
