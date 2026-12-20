@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quranconnect/auth/auth_api.dart';
 import 'package:quranconnect/main.dart';
+import 'package:quranconnect/screens/account.dart';
+import 'package:quranconnect/wallet/wallet_api.dart';
 import 'package:quranconnect/learning/learning_api.dart';
 
 class _FakeLearningApi implements LearningApi {
@@ -95,6 +97,29 @@ class _FakeLearningApi implements LearningApi {
     if (index == -1) throw const AuthException('Not available.', statusCode: 404);
     notifications[index] = notifications[index].asRead();
   }
+}
+
+class _FakeDashboardWalletApi implements WalletApi {
+  _FakeDashboardWalletApi(this.student);
+  final bool student;
+  String? requestedToken;
+
+  @override
+  Future<WalletSummary> getWallet(String token) async {
+    requestedToken = token;
+    return WalletSummary(
+      availableBalance: '10.00', heldBalance: '0.00', canAddTestFunds: student,
+    );
+  }
+
+  @override
+  Future<WalletHistory> listTransactions(String token, {int page = 1}) async =>
+      const WalletHistory(entries: [], hasNext: false);
+
+  @override
+  Future<DepositResult> addTestFunds(
+    String token, {required String amount, required String requestId},
+  ) async => throw StateError('No deposit expected in navigation test');
 }
 
 class _FakeAuthApi implements AuthApi {
@@ -557,4 +582,33 @@ void main() {
     expect(find.byKey(const Key('notifications-button')), findsOneWidget);
     expect(learning.notificationsFetchCount, greaterThan(0));
   });
+  
+  for (final account in [_FakeAuthApi.studentAccount, _approvedScholar]) {
+    testWidgets('Wallet navigation works for ${account.role}', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 932));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final student = account.role == 'student';
+      final api = _FakeDashboardWalletApi(student);
+      final auth = _FakeAuthApi(currentAccount: account);
+      await tester.pumpWidget(MaterialApp(home: AccountScreen(
+        api: auth,
+        learningApi: _FakeLearningApi(),
+        walletApi: api,
+        session: AuthSession(
+          account: account, token: 'fake-test-token',
+          expiresAt: DateTime.now().add(const Duration(hours: 1)),
+        ),
+        signedOutBuilder: (_) => const Scaffold(body: Text('Signed out')),
+      )));
+      await tester.pumpAndSettle();
+      final tile = student ? 'student-wallet' : 'scholar-wallet';
+      await tester.scrollUntilVisible(find.byKey(Key(tile)), 250,
+        scrollable: find.byType(Scrollable).first);
+      await _tapVisible(tester, tile);
+      expect(api.requestedToken, 'fake-test-token');
+      expect(find.text('USD 10.00'), findsOneWidget);
+      expect(find.byKey(const Key('wallet-deposit-submit')),
+        student ? findsOneWidget : findsNothing);
+    });
+  }
 }

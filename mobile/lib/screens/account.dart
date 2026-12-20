@@ -4,6 +4,8 @@ import '../auth/auth_api.dart';
 import '../learning/learning_api.dart';
 import '../theme.dart';
 import '../verification/verification_api.dart';
+import '../wallet/wallet_api.dart';
+import 'wallet.dart';
 import 'verification.dart';
 import 'dashboard.dart';
 import 'learning_requests.dart';
@@ -19,6 +21,7 @@ class AccountScreen extends StatefulWidget {
     required this.session,
     required this.signedOutBuilder,
     this.verificationApi = const DjangoVerificationApi(),
+    this.walletApi = const DjangoWalletApi(),
   });
 
   final AuthApi api;
@@ -26,6 +29,7 @@ class AccountScreen extends StatefulWidget {
   final AuthSession session;
   final WidgetBuilder signedOutBuilder;
   final VerificationApi verificationApi;
+  final WalletApi walletApi;
 
   @override
   State<AccountScreen> createState() => _AccountScreenState();
@@ -39,6 +43,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
   int _unreadNotifications = 0;
   int _notificationRefreshVersion = 0;
   bool _leaving = false;
+  final _walletDeposits = WalletDepositSession();
 
   @override
   void initState() {
@@ -188,6 +193,19 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
     }
   }
 
+  void _openWallet() {
+    if (_leaving) return;
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => WalletScreen(
+        api: widget.walletApi,
+        token: widget.session.token,
+        scholar: _account.role == 'tutor',
+        deposits: _walletDeposits,
+        onUnauthorized: _leave,
+      )),
+    );
+  }
+
   void _openProposals() {
     Navigator.of(context).push<void>(
       MaterialPageRoute(builder: (_) => ProposalsScreen(
@@ -240,11 +258,13 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
               openProposals: _openProposals,
               openProfile: () => _selectTab(3),
               openVerification: _openVerification,
+              openWallet: _openWallet,
               openModule: _openModule,
             )
           : StudentDashboard(
               account: _account,
               openRequests: () => _selectTab(1),
+              openWallet: _openWallet,
               openModule: _openModule,
             ),
     };

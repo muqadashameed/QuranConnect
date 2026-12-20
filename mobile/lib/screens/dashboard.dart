@@ -10,11 +10,13 @@ class StudentDashboard extends StatelessWidget {
     super.key,
     required this.account,
     required this.openRequests,
+    required this.openWallet,
     required this.openModule,
   });
 
   final Account account;
   final VoidCallback openRequests;
+  final VoidCallback openWallet;
   final OpenModule openModule;
 
   @override
@@ -77,10 +79,7 @@ class StudentDashboard extends StatelessWidget {
           icon: Icons.account_balance_wallet_outlined,
           title: 'Wallet',
           description: 'Manage tutoring payments and transactions.',
-          onTap: () => openModule(
-            'Wallet',
-            'Wallet balances and transactions are not available in this mobile build yet.',
-          ),
+          onTap: openWallet,
         ),
       ],
     );
@@ -95,6 +94,7 @@ class ScholarDashboard extends StatelessWidget {
     required this.openProposals,
     required this.openProfile,
     required this.openVerification,
+    required this.openWallet,
     required this.openModule,
   });
 
@@ -103,6 +103,7 @@ class ScholarDashboard extends StatelessWidget {
   final VoidCallback openProposals;
   final VoidCallback openProfile;
   final VoidCallback openVerification;
+  final VoidCallback openWallet;
   final OpenModule openModule;
 
   @override
@@ -161,11 +162,8 @@ class ScholarDashboard extends StatelessWidget {
           tileKey: 'scholar-wallet',
           icon: Icons.account_balance_wallet_outlined,
           title: 'Earnings and wallet',
-          description: 'Review payouts and teaching transactions.',
-          onTap: () => openModule(
-            'Earnings and wallet',
-            'Earnings data and wallet transactions are not connected yet.',
-          ),
+          description: 'Review earnings and teaching transactions.',
+          onTap: openWallet,
         ),
       ],
     );
