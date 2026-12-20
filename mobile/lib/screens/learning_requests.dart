@@ -5,6 +5,7 @@ import '../learning/learning_api.dart';
 import '../theme.dart';
 import 'request_form.dart';
 import 'proposals.dart';
+import 'lesson_completion.dart';
 
 class LearningRequestsScreen extends StatefulWidget {
   const LearningRequestsScreen({
@@ -380,6 +381,15 @@ class _LearningRequestDetailScreenState extends State<LearningRequestDetailScree
                       _detail('Preferred scholar', request.preferredGender),
                       _detail('Proposals received', '${request.proposalCount}'),
                       const SizedBox(height: 12),
+                      if (!widget.scholar && const {'Awarded', 'Closed'}.contains(request.status)) ...[
+                        FilledButton.icon(
+                          key: const Key('request-completion'),
+                          onPressed: () => _openCompletion(request.id),
+                          icon: const Icon(Icons.check_circle_outline),
+                          label: Text(request.status == 'Closed' ? 'View lesson completion' : 'Lesson completion'),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
                       FilledButton.icon(
                         key: const Key('request-proposals'),
                         onPressed: () => _openProposals(request),
@@ -390,6 +400,14 @@ class _LearningRequestDetailScreenState extends State<LearningRequestDetailScree
                   ),
       ),
     );
+  }
+
+  Future<void> _openCompletion(int requestId) async {
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => LessonCompletionScreen(
+      api: widget.api, token: widget.token, requestId: requestId,
+      scholar: widget.scholar, onUnauthorized: widget.onUnauthorized,
+    )));
+    if (mounted) await _load();
   }
 
   Future<void> _openProposals(LearningRequest request) async {

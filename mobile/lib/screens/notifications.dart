@@ -13,6 +13,7 @@ class NotificationsScreen extends StatefulWidget {
     required this.onUnauthorized,
     this.onVerification,
     this.onConversation,
+    this.onCompletion,
   });
 
   final LearningApi api;
@@ -20,6 +21,7 @@ class NotificationsScreen extends StatefulWidget {
   final VoidCallback onUnauthorized;
   final Future<void> Function()? onVerification;
   final Future<void> Function(int)? onConversation;
+  final Future<void> Function(int)? onCompletion;
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -107,13 +109,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         await widget.onVerification?.call();
       } else if (item.type == 'message' && item.conversationId != null) {
         await widget.onConversation?.call(item.conversationId!);
+      } else if (item.type == 'completion' && requestId != null) {
+        await widget.onCompletion?.call(requestId);
       }
     } on AuthException catch (error) {
       _handleError(error);
     } finally {
       if (mounted) {
         setState(() => _openingId = null);
-        if (item.type == 'message' && item.conversationId != null && _error == null) {
+        if (_error == null && ((item.type == 'message' && item.conversationId != null) ||
+            (item.type == 'completion' && item.requestId != null))) {
           await _load(1);
         }
       }
@@ -249,6 +254,9 @@ class _NotificationCard extends StatelessWidget {
                     ] else if (item.type == 'message' && item.conversationId != null) ...[
                       const SizedBox(height: 8),
                       const Text('Open conversation', style: TextStyle(color: quranBlue, fontWeight: FontWeight.w700)),
+                    ] else if (item.type == 'completion' && item.requestId != null) ...[
+                      const SizedBox(height: 8),
+                      const Text('View lesson status', style: TextStyle(color: quranBlue, fontWeight: FontWeight.w700)),
                     ] else if (!item.isRead) ...[
                       const SizedBox(height: 8),
                       const Text('Mark as read', style: TextStyle(color: quranBlue)),

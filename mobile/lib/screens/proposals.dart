@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../auth/auth_api.dart';
 import '../learning/learning_api.dart';
 import '../theme.dart';
+import 'lesson_completion.dart';
 
 /// With a request ID, displays the role-scoped list for that request.
 /// Without a request ID, displays the signed-in scholar's submissions.
@@ -108,6 +109,22 @@ class _ProposalsScreenState extends State<ProposalsScreen> {
         const SnackBar(content: Text('Proposal submitted successfully.')),
       );
     }
+  }
+
+  bool _hasCompletion(Proposal proposal) => proposal.status == 'Awarded' &&
+      const {'Awarded', 'Closed'}.contains(proposal.jobStatus);
+
+  Future<void> _openCompletion(Proposal proposal) async {
+    if (!_hasCompletion(proposal) || _busy || _awarding || _confirming) return;
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => LessonCompletionScreen(
+      api: widget.api, token: widget.token, requestId: proposal.jobId,
+      scholar: widget.scholar, onUnauthorized: widget.onUnauthorized,
+    )));
+    if (!mounted) return;
+    // The acceptance receipt describes the earlier reservation, not the
+    // current escrow. Reload authoritative proposal/job state after the route.
+    setState(() => _awardResult = null);
+    await _load(1);
   }
 
   bool _canAccept(Proposal proposal) =>
@@ -314,6 +331,9 @@ class _ProposalsScreenState extends State<ProposalsScreen> {
                           showAccept: _canAccept(proposal),
                           onAccept: _busy || _awarding || _error != null
                               ? null : () => _accept(proposal),
+                          showCompletion: _hasCompletion(proposal),
+                          onCompletion: _busy || _awarding || _error != null
+                              ? null : () => _openCompletion(proposal),
                         ),
                         const SizedBox(height: 12),
                       ],
@@ -413,12 +433,16 @@ class _ProposalCard extends StatelessWidget {
     required this.scholar,
     required this.showAccept,
     required this.onAccept,
+    required this.showCompletion,
+    required this.onCompletion,
   });
 
   final Proposal proposal;
   final bool scholar;
   final bool showAccept;
   final VoidCallback? onAccept;
+  final bool showCompletion;
+  final VoidCallback? onCompletion;
 
   @override
   Widget build(BuildContext context) {
@@ -474,6 +498,18 @@ class _ProposalCard extends StatelessWidget {
           const SizedBox(height: 14),
           Text(proposal.proposalText,
             style: const TextStyle(color: quranInk, height: 1.45)),
+          if (showCompletion) ...[
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                key: ValueKey('proposal-completion-${proposal.id}'),
+                onPressed: onCompletion,
+                icon: const Icon(Icons.check_circle_outline),
+                label: const Text('View lesson status'),
+              ),
+            ),
+          ],
           if (showAccept) ...[
             const SizedBox(height: 16),
             SizedBox(

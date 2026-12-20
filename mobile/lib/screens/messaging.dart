@@ -176,7 +176,7 @@ class _ConversationInboxState extends State<ConversationInbox> with WidgetsBindi
 class ChatScreen extends StatefulWidget {
   const ChatScreen({
     super.key, required this.api, required this.token, required this.conversationId,
-    required this.sends, required this.onUnauthorized, this.onRead,
+    required this.sends, required this.onUnauthorized, this.onRead, this.onCompletion,
   });
   final MessagingApi api;
   final String token;
@@ -184,6 +184,7 @@ class ChatScreen extends StatefulWidget {
   final MessageSendSession sends;
   final VoidCallback onUnauthorized;
   final VoidCallback? onRead;
+  final Future<void> Function(int)? onCompletion;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -356,6 +357,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _openCompletion() async {
+    final chat = _chat;
+    if (chat == null || _sending) return;
+    await widget.onCompletion?.call(chat.requestId);
+    if (mounted) await _poll();
+  }
+
   Future<void> _send() async {
     if (_sending || !_ready || (!_canSend && _pending == null)) return;
     final body = _input.text.trim();
@@ -397,6 +405,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               style: const TextStyle(color: quranMuted, fontSize: 12)),
           ]),
           actions: [
+            if (widget.onCompletion != null && _chat != null)
+              IconButton(
+                key: const Key('chat-lesson-status'),
+                tooltip: 'Lesson status',
+                onPressed: _sending ? null : _openCompletion,
+                icon: const Icon(Icons.assignment_turned_in_outlined),
+              ),
             IconButton(tooltip: 'Refresh chat', key: const Key('chat-refresh'),
               onPressed: _loading ? null : () { if (_ready) { _poll(); } else { _initial(); } },
               icon: const Icon(Icons.refresh)),

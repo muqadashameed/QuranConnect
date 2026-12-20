@@ -4,6 +4,7 @@ import '../auth/auth_api.dart';
 import '../learning/learning_api.dart';
 import '../messaging/messaging_api.dart';
 import 'messaging.dart';
+import 'lesson_completion.dart';
 import '../theme.dart';
 import '../verification/verification_api.dart';
 import '../wallet/wallet_api.dart';
@@ -173,6 +174,15 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
     setState(() => _unreadMessages = count);
   }
 
+  Future<void> _openCompletion(int requestId) async {
+    if (_leaving) return;
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => LessonCompletionScreen(
+      api: widget.learningApi, token: widget.session.token, requestId: requestId,
+      scholar: _account.role == 'tutor', onUnauthorized: _leave,
+    )));
+    if (mounted && !_leaving) await _refreshNotifications();
+  }
+
   Future<void> _openConversation(int id) async {
     if (_leaving) return;
     await Navigator.of(context).push<void>(
@@ -180,6 +190,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
         api: widget.messagingApi, token: widget.session.token,
         conversationId: id, sends: _messageSends, onUnauthorized: _leave,
         onRead: () { _refreshNotifications(); _refreshMessageBadge(); },
+        onCompletion: _openCompletion,
       )),
     );
     if (mounted && !_leaving) {
@@ -213,6 +224,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
         onUnauthorized: _leave,
         onVerification: _account.role == 'tutor' ? _openVerification : null,
         onConversation: _openConversation,
+        onCompletion: _openCompletion,
       )),
     );
     if (mounted) await _refreshNotifications();

@@ -346,6 +346,104 @@ Future<void> _showAwardScreen(
 }
 
 void main() {
+  testWidgets('Student can complete an awarded request and see closed status on return', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final learning = _awardFixture();
+    await learning.awardProposal('seed', 7, 101);
+    await tester.pumpWidget(QuranConnectApp(
+      api: _FakeAuthApi(), learningApi: learning, messagingApi: FakeMessagingApi(),
+    ));
+    await _enterSignIn(tester);
+    await _tapVisible(tester, 'nav-requests');
+    await _tapVisible(tester, 'learning-request-7');
+    await _tapVisible(tester, 'request-completion');
+    await _tapVisible(tester, 'completion-start');
+    await _tapVisible(tester, 'completion-confirm');
+    expect(find.text('Lesson completed'), findsOneWidget);
+    expect(learning.completion.writeCalls, 1);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('View lesson completion'), findsOneWidget);
+    expect(learning.requests.single.status, 'Closed');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Closed'), findsOneWidget);
+  });
+
+  testWidgets('Scholar opens read-only lesson status from an awarded proposal', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final learning = _awardFixture();
+    await learning.awardProposal('seed', 7, 101);
+    learning.completion.scholar = true;
+    await tester.pumpWidget(QuranConnectApp(
+      api: _FakeAuthApi(currentAccount: _approvedScholar),
+      learningApi: learning, messagingApi: FakeMessagingApi(),
+    ));
+    await _enterSignIn(tester);
+    await _tapVisible(tester, 'scholar-proposals');
+    await _tapVisible(tester, 'proposal-completion-101');
+    expect(find.text('Awaiting confirmation'), findsOneWidget);
+    expect(find.byKey(const Key('completion-start')), findsNothing);
+    expect(learning.completion.lastRequestId, 7);
+    expect(learning.completion.writeCalls, 0);
+  });
+
+  testWidgets('Completion alert opens the receipt and is marked read', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final learning = _FakeLearningApi();
+    learning.completion.scholar = true;
+    learning.completion.completed = true;
+    learning.notifications.add(LearningNotification(
+      id: 82, type: 'completion', title: 'Lesson payment released',
+      body: 'Your lesson payment has been released.', isRead: false,
+      createdAt: DateTime.utc(2026, 12, 20), requestId: 7,
+    ));
+    await tester.pumpWidget(QuranConnectApp(
+      api: _FakeAuthApi(currentAccount: _approvedScholar),
+      learningApi: learning, messagingApi: FakeMessagingApi(),
+    ));
+    await _enterSignIn(tester);
+    await _tapVisible(tester, 'notifications-button');
+    await _tapVisible(tester, 'notification-82');
+    expect(find.text('Lesson completed'), findsOneWidget);
+    expect(find.text('Available earnings: USD 12.50'), findsOneWidget);
+    expect(learning.lastReadNotification, 82);
+    expect(learning.completion.writeCalls, 0);
+  });
+
+  testWidgets('Chat opens lesson status for its linked request and refreshes read-only state', (tester) async {
+    final learning = _FakeLearningApi();
+    final messaging = FakeMessagingApi(hasChat: true);
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(QuranConnectApp(
+      api: _FakeAuthApi(), learningApi: learning, messagingApi: messaging,
+    ));
+    await _enterSignIn(tester);
+    await _tapVisible(tester, 'nav-messages');
+    await _tapVisible(tester, 'conversation-7');
+    await _tapVisible(tester, 'chat-lesson-status');
+    expect(find.text('Awaiting confirmation'), findsOneWidget);
+    expect(learning.completion.getCalls, 1);
+    expect(learning.completion.lastRequestId, 11);
+    expect(learning.completion.writeCalls, 0);
+    // Model the server's closed conversation after the completion response.
+    await _tapVisible(tester, 'completion-start');
+    await _tapVisible(tester, 'completion-confirm');
+    expect(learning.completion.writeCalls, 1);
+    messaging.canSend = false;
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('This conversation is read-only.'), findsOneWidget);
+    expect(find.byKey(const Key('chat-input')), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+
   testWidgets('Message notification opens the linked conversation and clears its unread badge', (tester) async {
     final messaging = FakeMessagingApi(hasChat: true)..messages.add(ChatMessage(
       id: 1, body: 'Salaam', isMine: false, isRead: false,
