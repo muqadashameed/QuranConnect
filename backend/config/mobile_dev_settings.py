@@ -19,6 +19,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "apps.users.apps.UsersConfig",
     "apps.bookings.apps.BookingsConfig",
+    "apps.payments.apps.PaymentsConfig",
     "apps.notifications.apps.NotificationsConfig",
     "rest_framework",
     "rest_framework.authtoken",
@@ -84,3 +85,6 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
 USE_TZ = True
+
+# Simulated funds only; no payment gateway is configured or invoked.
+MOBILE_DEV_ALLOW_TEST_DEPOSITS = True
