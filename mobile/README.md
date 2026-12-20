@@ -46,10 +46,11 @@ flutter run --dart-define=QURANCONNECT_API_BASE_URL=https://your-api.example/api
 - Student proposal notifications and scholar verification decision notifications with unread counts
 - Scholar verification form, native document selection, server review status and admin feedback
 - Live student wallet and scholar earnings, simulated deposits and paginated transaction history
+- Student proposal acceptance, confirmation of one hourly rate in simulated escrow, and updated request/proposal status
 - Clearly marked module previews for scholar search, AI tutor, recitation and messages
 
 The token is held only in memory. Restarting the app requires signing in again.
-Secure persistent session storage, proposal awarding, escrow release and refunds, messaging and AI services are subsequent milestones. The dashboard navigation follows the approved FYP student request / scholar proposal workflow; no placeholder module displays fabricated backend data. The isolated
+Secure persistent session storage, escrow release and refunds, messaging and AI services are subsequent milestones. The dashboard navigation follows the approved FYP student request / scholar proposal workflow; no placeholder module displays fabricated backend data. The isolated
 backend and local HTTP connection are not production deployments.
 
 ## Code organization
@@ -72,9 +73,9 @@ can browse. The scholar's **My proposals** dashboard tile shows submission
 status even after a request is no longer open. The server prevents duplicate
 submissions and enforces account ownership.
 
-Document verification is connected; awarding remains a separate milestone. No money is
-deducted on proposal submission, and no award control is displayed until the
-proposal award and escrow transition implementation is available.
+Document verification and proposal acceptance are connected. No money is
+reserved on proposal submission; only the owning student can accept a pending
+proposal for an open request.
 
 ## Testing proposal notifications
 
@@ -114,9 +115,39 @@ Enter a simulated amount between USD 0.01 and 1000.00, submit it and verify the
 updated balance and transaction. Refresh, leave and reopen the wallet to check
 that the balance persists on the server. A scholar can open **Earnings and wallet**
 but cannot add test funds. The held balance represents active escrow, not funds
-available for spending; awarding, release and refund actions are not yet connected.
+available for spending; proposal acceptance reserves funds, but release and refund
+actions are not yet connected.
 
 A deposit request ID is retained for an ambiguous retry in the current signed-in
 app session, including when returning to the wallet screen. After an uncertain
 response and app restart or sign-out, check the existing transaction history before
 starting a new deposit. No real money, card payments or withdrawals are supported.
+
+## Testing proposal acceptance and escrow
+
+Start the isolated backend with the [proposal award API](../backend/MOBILE_AWARDS.md)
+and run the Flutter client. No new migrations or dependency packages are needed
+if the wallet backend was previously set up.
+
+1. Sign in as a student with a pending proposal from an approved scholar.
+2. Add enough simulated funds through **Home > Wallet**.
+3. Open **Requests > Request details > Review proposals**. Select **Accept proposal**.
+4. Check the scholar name and exactly one proposed hourly rate in the dialog.
+   Cancel once to verify that nothing changes. Confirm with **Accept and reserve**.
+5. Verify the server-confirmed reservation, balance after acceptance, Awarded
+   proposal, and Rejected competitors. Returning to Request details refreshes status.
+6. Reopen Wallet and check the debit entry and active escrow amount.
+7. Sign in as the selected scholar. Check the award notification, My proposals
+   status and pending earnings in escrow. Available earnings do not increase.
+8. Use a different open request with insufficient funds to verify the error.
+   Return to the wallet, fund it, and retry only after confirming the request status.
+
+The same confirmation is available when a student opens received proposals
+from a notification. The API alone decides the award amount and wallet balances.
+During acceptance the app disables other acceptance actions. If the result
+cannot be confirmed, it reloads the proposals before allowing another attempt;
+check the wallet history as well. Repeating an already completed award does not
+reserve the amount twice. Messaging, release, refunds, withdrawals and real
+payments are still outside this milestone.
+
+Run `flutter analyze` and `flutter test` before emulator testing.
