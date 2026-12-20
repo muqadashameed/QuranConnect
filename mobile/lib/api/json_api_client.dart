@@ -5,10 +5,11 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 class AuthException implements Exception {
-  const AuthException(this.message, {this.statusCode});
+  const AuthException(this.message, {this.statusCode, this.code});
 
   final String message;
   final int? statusCode;
+  final String? code;
 }
 
 class AuthResponse {
@@ -173,6 +174,7 @@ class JsonApiClient {
       throw AuthException(
         _errorMessage(response),
         statusCode: response.statusCode,
+        code: _errorCode(response),
       );
     }
     if (response.statusCode == 204) return {};
@@ -183,6 +185,26 @@ class JsonApiClient {
     } on TypeError {
       throw const AuthException('The server returned an invalid response.');
     }
+  }
+
+  // Only recognize known machine-readable conflict codes, never arbitrary
+  // server text. Other modules retain their existing generic error messages.
+  static String? _errorCode(AuthResponse response) {
+    if (response.statusCode != 409) return null;
+    try {
+      final body = jsonDecode(response.body);
+      if (body is Map<String, dynamic>) {
+        final code = body['code'];
+        if (code is String && const {
+          'insufficient_funds', 'scholar_unavailable', 'invalid_rate', 'award_conflict',
+        }.contains(code)) {
+          return code;
+        }
+      }
+    } on FormatException {
+      // A non-JSON conflict receives the generic message instead.
+    }
+    return null;
   }
 
   static String _errorMessage(AuthResponse response) {

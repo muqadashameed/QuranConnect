@@ -1,4 +1,5 @@
 import '../api/json_api_client.dart';
+import '../wallet/wallet_api.dart';
 
 const learningCourses = {
   'Hifz': 'Hifz (Memorization)',
@@ -137,6 +138,64 @@ class Proposal {
   final String availability;
   final String status;
   final DateTime createdAt;
+
+  Proposal withStatuses({required String status, required String jobStatus}) => Proposal(
+    id: id,
+    jobId: jobId,
+    jobTitle: jobTitle,
+    jobStatus: jobStatus,
+    scholarName: scholarName,
+    hourlyRate: hourlyRate,
+    proposalText: proposalText,
+    availability: availability,
+    status: status,
+    createdAt: createdAt,
+  );
+}
+
+/// Server-confirmed reservation. Amounts remain decimal strings.
+class ProposalAwardResult {
+  const ProposalAwardResult({
+    required this.proposal,
+    required this.escrowId,
+    required this.lockedAmount,
+    required this.escrowState,
+    required this.conversationId,
+    required this.wallet,
+    required this.replayed,
+  });
+
+  factory ProposalAwardResult.fromJson(Map<String, dynamic> json) {
+    final proposal = Proposal.fromJson(json['proposal'] as Map<String, dynamic>);
+    final escrow = json['escrow'] as Map<String, dynamic>;
+    final amount = escrow['locked_amount'] as String;
+    final state = escrow['state'] as String;
+    final escrowId = escrow['id'] as int;
+    final conversationId = json['conversation_id'] as int;
+    if (escrow['currency'] != 'USD' || escrowId < 1 || conversationId < 1 ||
+        !RegExp(r'^(0|[1-9][0-9]{0,6})\.[0-9]{2}$').hasMatch(amount) ||
+        amount == '0.00' || (state != 'held' && state != 'frozen') ||
+        proposal.status != 'Awarded' || proposal.jobStatus != 'Awarded') {
+      throw const FormatException('Invalid award result');
+    }
+    return ProposalAwardResult(
+      proposal: proposal,
+      escrowId: escrowId,
+      lockedAmount: amount,
+      escrowState: state,
+      conversationId: conversationId,
+      wallet: WalletSummary.fromJson(json['wallet'] as Map<String, dynamic>),
+      replayed: json['replayed'] as bool,
+    );
+  }
+
+  final Proposal proposal;
+  final int escrowId;
+  final String lockedAmount;
+  final String escrowState;
+  final int conversationId;
+  final WalletSummary wallet;
+  final bool replayed;
 }
 
 class ProposalPage {
@@ -230,6 +289,7 @@ abstract interface class LearningApi {
   Future<LearningRequest> createRequest(String token, LearningRequestDraft draft);
   Future<ProposalPage> listProposals(String token, {int? requestId, int page = 1});
   Future<Proposal> createProposal(String token, int requestId, ProposalDraft draft);
+  Future<ProposalAwardResult> awardProposal(String token, int requestId, int proposalId);
   Future<NotificationPageData> listNotifications(String token, {int page = 1});
   Future<void> markNotificationRead(String token, int id);
 }
@@ -333,6 +393,27 @@ class DjangoLearningApi implements LearningApi {
     'POST', '../learning/requests/$requestId/proposals/',
     expectedStatus: 201, token: token, data: draft.toJson(),
   ));
+
+  @override
+  Future<ProposalAwardResult> awardProposal(
+    String token, int requestId, int proposalId,
+  ) async {
+    final json = await _client.request(
+      'POST', '../learning/requests/$requestId/proposals/$proposalId/award/',
+      expectedStatus: 200, token: token, data: const {},
+    );
+    try {
+      final result = ProposalAwardResult.fromJson(json);
+      if (result.proposal.id != proposalId || result.proposal.jobId != requestId) {
+        throw const FormatException('Unexpected awarded proposal');
+      }
+      return result;
+    } on FormatException {
+      throw const AuthException('The server returned an invalid award result. Refresh and check your wallet.');
+    } on TypeError {
+      throw const AuthException('The server returned an invalid award result. Refresh and check your wallet.');
+    }
+  }
 
   @override
   Future<NotificationPageData> listNotifications(String token, {int page = 1}) async {

@@ -53,6 +53,29 @@ const notificationData = {
   'request_id': 7,
 };
 
+
+const awardData = {
+  'proposal': {
+    ...proposalData,
+    'status': 'Awarded',
+    'job_status': 'Awarded',
+  },
+  'escrow': {
+    'id': 51,
+    'currency': 'USD',
+    'locked_amount': '12.50',
+    'state': 'held',
+  },
+  'conversation_id': 91,
+  'wallet': {
+    'currency': 'USD',
+    'available_balance': '87.50',
+    'held_balance': '12.50',
+    'can_add_test_funds': true,
+  },
+  'replayed': false,
+};
+
 void main() {
   const base = 'https://example.invalid/api/v1/auth/';
 
@@ -195,6 +218,102 @@ void main() {
         (error) => error.message, 'message', 'Hourly rate: Enter a positive amount.',
       )),
     );
+  });
+
+
+  test('Award posts an authenticated empty payload and parses the server reservation', () async {
+    final api = DjangoLearningApi(
+      baseUrl: base,
+      transport: (method, uri, headers, body) async {
+        expect(method, 'POST');
+        expect(uri.path, '/api/v1/learning/requests/7/proposals/11/award/');
+        expect(headers['Authorization'], 'Token fake-token');
+        expect(jsonDecode(body!), isEmpty);
+        return AuthResponse(200, jsonEncode(awardData));
+      },
+    );
+    final result = await api.awardProposal('fake-token', 7, 11);
+    expect(result.proposal.status, 'Awarded');
+    expect(result.escrowId, 51);
+    expect(result.escrowState, 'held');
+    expect(result.lockedAmount, '12.50');
+    expect(result.conversationId, 91);
+    expect(result.wallet.availableBalance, '87.50');
+    expect(result.wallet.heldBalance, '12.50');
+    expect(result.replayed, isFalse);
+  });
+
+  test('Award accepts a replay of the successful reservation', () async {
+    final api = DjangoLearningApi(
+      baseUrl: base,
+      transport: (_, _, _, _) async =>
+          AuthResponse(200, jsonEncode({...awardData, 'replayed': true})),
+    );
+    expect((await api.awardProposal('fake-token', 7, 11)).replayed, isTrue);
+  });
+
+  test('Insufficient funds preserves the safe machine-readable conflict code', () async {
+    final api = DjangoLearningApi(
+      baseUrl: base,
+      transport: (_, _, _, _) async => const AuthResponse(
+        409, '{"detail":"Insufficient wallet funds.","code":"insufficient_funds"}',
+      ),
+    );
+    await expectLater(api.awardProposal('fake-token', 7, 11), throwsA(
+      isA<AuthException>()
+          .having((e) => e.statusCode, 'status', 409)
+          .having((e) => e.code, 'code', 'insufficient_funds'),
+    ));
+  });
+
+  test('Unknown conflict codes are not surfaced as arbitrary server messages', () async {
+    final api = DjangoLearningApi(
+      baseUrl: base,
+      transport: (_, _, _, _) async => const AuthResponse(
+        409, '{"detail":"private error","code":"unknown_code"}',
+      ),
+    );
+    await expectLater(api.awardProposal('fake-token', 7, 11), throwsA(
+      isA<AuthException>()
+          .having((e) => e.statusCode, 'status', 409)
+          .having((e) => e.code, 'code', isNull),
+    ));
+  });
+
+  test('Award refuses a different proposal or request in the response', () async {
+    final api = DjangoLearningApi(
+      baseUrl: base,
+      transport: (_, _, _, _) async => AuthResponse(200, jsonEncode({
+        ...awardData, 'proposal': {...proposalData, 'id': 99, 'status': 'Awarded', 'job_status': 'Awarded'},
+      })),
+    );
+    await expectLater(api.awardProposal('fake-token', 7, 11), throwsA(isA<AuthException>()));
+  });
+
+  test('Award rejects invalid escrow data instead of reporting a success', () async {
+    for (final escrow in [
+      {'id': 51, 'currency': 'USD', 'locked_amount': '12.501', 'state': 'held'},
+      {'id': 51, 'currency': 'EUR', 'locked_amount': '12.50', 'state': 'held'},
+      {'id': 51, 'currency': 'USD', 'locked_amount': '0.00', 'state': 'held'},
+      {'id': 51, 'currency': 'USD', 'locked_amount': '12.50', 'state': 'released'},
+    ]) {
+      final api = DjangoLearningApi(
+        baseUrl: base,
+        transport: (_, _, _, _) async =>
+            AuthResponse(200, jsonEncode({...awardData, 'escrow': escrow})),
+      );
+      await expectLater(api.awardProposal('fake-token', 7, 11), throwsA(isA<AuthException>()));
+    }
+  });
+
+  test('Award authentication errors retain status 401', () async {
+    final api = DjangoLearningApi(
+      baseUrl: base,
+      transport: (_, _, _, _) async => const AuthResponse(401, '{"detail":"Expired"}'),
+    );
+    await expectLater(api.awardProposal('fake-token', 7, 11), throwsA(
+      isA<AuthException>().having((e) => e.statusCode, 'status', 401),
+    ));
   });
 
   test('Notification list uses the recipient token and returns unread count', () async {
