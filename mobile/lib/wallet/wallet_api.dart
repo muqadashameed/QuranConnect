@@ -102,8 +102,10 @@ abstract interface class WalletApi {
   Future<WalletSummary> getWallet(String token);
   Future<WalletHistory> listTransactions(String token, {int page = 1});
   Future<DepositResult> addTestFunds(
-    String token, {required String amount, required String requestId},
-  );
+    String token, {
+    required String amount,
+    required String requestId,
+  });
 }
 
 class DjangoWalletApi implements WalletApi {
@@ -148,8 +150,10 @@ class DjangoWalletApi implements WalletApi {
 
   @override
   Future<DepositResult> addTestFunds(
-    String token, {required String amount, required String requestId},
-  ) async {
+    String token, {
+    required String amount,
+    required String requestId,
+  }) async {
     final normalized = normalizeTestDeposit(amount);
     if (normalized == null) {
       throw const AuthException('Enter an amount from USD 0.01 to 1000.00.');

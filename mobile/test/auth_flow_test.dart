@@ -118,8 +118,10 @@ class _FakeDashboardWalletApi implements WalletApi {
 
   @override
   Future<DepositResult> addTestFunds(
-    String token, {required String amount, required String requestId},
-  ) async => throw StateError('No deposit expected in navigation test');
+    String token, {
+    required String amount,
+    required String requestId,
+  }) async => throw StateError('No deposit expected in navigation test');
 }
 
 class _FakeAuthApi implements AuthApi {

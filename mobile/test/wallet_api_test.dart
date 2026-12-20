@@ -35,8 +35,10 @@ class _DepositApi implements WalletApi {
 
   @override
   Future<DepositResult> addTestFunds(
-    String token, {required String amount, required String requestId},
-  ) async {
+    String token, {
+    required String amount,
+    required String requestId,
+  }) async {
     requests.add((amount: amount, requestId: requestId));
     if (error != null) throw error!;
     if (completer != null) return completer!.future;

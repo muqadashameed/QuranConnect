@@ -32,8 +32,10 @@ class _FakeWalletApi implements WalletApi {
 
   @override
   Future<DepositResult> addTestFunds(
-    String token, {required String amount, required String requestId},
-  ) async {
+    String token, {
+    required String amount,
+    required String requestId,
+  }) async {
     requestIds.add(requestId);
     if (depositError != null) throw depositError!;
     final entry = WalletEntry(
