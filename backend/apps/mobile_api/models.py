@@ -42,3 +42,27 @@ class MobileMessageRequest(models.Model):
                 name="mobile_message_request_unique",
             ),
         ]
+
+
+class MobileLessonCompletion(models.Model):
+    """Receipt for one completed simulated award and its scholar credit."""
+
+    job = models.OneToOneField(
+        "bookings.Job", on_delete=models.CASCADE, related_name="mobile_completion",
+    )
+    escrow = models.OneToOneField(
+        "payments.EscrowRecord", on_delete=models.CASCADE, related_name="mobile_completion",
+    )
+    credit = models.OneToOneField(
+        "payments.WalletTransaction", on_delete=models.CASCADE,
+        related_name="mobile_lesson_credit",
+    )
+    student_notification = models.OneToOneField(
+        "notifications.Notification", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="mobile_student_completion",
+    )
+    scholar_notification = models.OneToOneField(
+        "notifications.Notification", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="mobile_scholar_completion",
+    )
+    completed_at = models.DateTimeField(auto_now_add=True)
