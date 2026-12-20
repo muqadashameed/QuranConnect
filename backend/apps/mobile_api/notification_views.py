@@ -5,16 +5,19 @@ from rest_framework.response import Response
 from apps.notifications.models import Notification
 
 from .learning_views import LearningRequestPagination
+from .messaging_service import conversation_participants_match
 from .views import PrivateAPIView
 
 
 class NotificationSerializer(serializers.ModelSerializer):
     request_id = serializers.SerializerMethodField()
+    conversation_id = serializers.SerializerMethodField()
 
     class Meta:
         model = Notification
         fields = (
             "id", "type", "title", "body", "is_read", "created_at", "request_id",
+            "conversation_id",
         )
         read_only_fields = fields
 
@@ -27,11 +30,36 @@ class NotificationSerializer(serializers.ModelSerializer):
             return None
         return obj.proposal.job_id
 
+    def get_conversation_id(self, obj):
+        if obj.type != "message":
+            return None
+        receipt = getattr(obj, "mobile_message_request", None)
+        if receipt is None:
+            return None
+        message = receipt.message
+        conversation = message.conversation
+        participants = (conversation.student_id, conversation.teacher_id)
+        if (
+            obj.user_id not in participants
+            or message.sender_id not in participants
+            or message.sender_id == obj.user_id
+            or receipt.sender_id != message.sender_id
+            or receipt.conversation_id != conversation.pk
+            or not conversation_participants_match(conversation)
+        ):
+            return None
+        return conversation.pk
+
 
 class NotificationListView(PrivateAPIView):
     def get(self, request):
         owned = Notification.objects.filter(user=request.user)
-        queryset = owned.select_related("proposal__job").order_by("-created_at", "-pk")
+        queryset = owned.select_related(
+            "proposal__job",
+            "mobile_message_request__message__conversation__job",
+            "mobile_message_request__message__conversation__student",
+            "mobile_message_request__message__conversation__teacher",
+        ).order_by("-created_at", "-pk")
         paginator = LearningRequestPagination()
         page = paginator.paginate_queryset(queryset, request, view=self)
         response = paginator.get_paginated_response(
