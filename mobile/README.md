@@ -48,17 +48,18 @@ flutter run --dart-define=QURANCONNECT_API_BASE_URL=https://your-api.example/api
 - Live student wallet and scholar earnings, simulated deposits and paginated transaction history
 - Student proposal acceptance, confirmation of one hourly rate in simulated escrow, and updated request/proposal status
 - Student and scholar conversation inbox, text chat, unread badges and linked message alerts
+- Server-confirmed student lesson completion, simulated escrow release, scholar receipt and completion alerts
 - Clearly marked module previews for scholar search, AI tutor and recitation
 
 The token is held only in memory. Restarting the app requires signing in again.
-Secure persistent session storage, escrow release and refunds, and AI services are subsequent milestones. The dashboard navigation follows the approved FYP student request / scholar proposal workflow; no placeholder module displays fabricated backend data. The isolated
+Secure persistent session storage, refunds, and AI services are subsequent milestones. The dashboard navigation follows the approved FYP student request / scholar proposal workflow; no placeholder module displays fabricated backend data. The isolated
 backend and local HTTP connection are not production deployments.
 
 ## Code organization
 
 - `lib/api/`: shared JSON networking and error handling
 - `lib/auth/`: authentication models and calls
-- `lib/learning/`: typed learning request and proposal models and calls
+- `lib/learning/`: typed learning request, proposal and lesson completion models and calls
 - `lib/messaging/`: typed conversation and message API, session-scoped send retries
 - `lib/verification/`: typed verification API and native document selection
 - `lib/screens/`: onboarding, authentication and signed-in account
@@ -117,8 +118,8 @@ Enter a simulated amount between USD 0.01 and 1000.00, submit it and verify the
 updated balance and transaction. Refresh, leave and reopen the wallet to check
 that the balance persists on the server. A scholar can open **Earnings and wallet**
 but cannot add test funds. The held balance represents active escrow, not funds
-available for spending; proposal acceptance reserves funds, but release and refund
-actions are not yet connected.
+available for spending; proposal acceptance reserves funds and student lesson
+confirmation releases the reservation. Refund actions are not yet connected.
 
 A deposit request ID is retained for an ambiguous retry in the current signed-in
 app session, including when returning to the wallet screen. After an uncertain
@@ -149,8 +150,8 @@ from a notification. The API alone decides the award amount and wallet balances.
 During acceptance the app disables other acceptance actions. If the result
 cannot be confirmed, it reloads the proposals before allowing another attempt;
 check the wallet history as well. Repeating an already completed award does not
-reserve the amount twice. Release, refunds, withdrawals and real
-payments are still outside this milestone.
+reserve the amount twice. Refunds, withdrawals and real payments are outside the simulated award and
+completion workflows.
 
 Run `flutter analyze` and `flutter test` before emulator testing.
 
@@ -179,3 +180,35 @@ check the chat history before sending again.
 This milestone provides foreground text messaging, not background push,
 WebSockets, attachments, typing indicators or voice/video calls. Closed
 conversations are read-only. All tests use simulated local accounts.
+
+## Testing lesson completion and escrow release
+
+Use the already migrated mobile lesson completion backend, the isolated local
+database and disposable accounts. No extra Flutter dependencies are needed.
+Only the owning student can confirm completion of an awarded lesson whose
+simulated escrow is held. The app never calculates the release from the
+proposal rate or charges the student again; the backend is authoritative.
+
+1. Sign in as a student with an awarded learning request and pending escrow.
+   Before completion, note the available balance and the reserved amount.
+2. Open **Requests > Request details > Lesson completion**, or open **View
+   lesson status** on the awarded proposal. The linked chat also has a
+   **Lesson status** action in its app bar.
+3. Select **Confirm lesson completion**, inspect the scholar and exact
+   reserved amount, then cancel once. Verify nothing has been released.
+4. Confirm with **Complete and release**. Check the completed receipt,
+   released amount and updated wallet totals. Returning to requests should
+   show the request as Closed. The linked conversation becomes read-only.
+5. Reopen the student wallet: the available balance is unchanged from
+   after acceptance, and the held balance decreases by the released amount.
+6. Sign in as the awarded scholar. Open the completion notification or
+   **Home > My proposals > View lesson status**. Check the released receipt,
+   available earnings, pending escrow and single wallet credit. Scholars
+   cannot confirm completion themselves.
+7. Refresh/reopen the receipt and verify no duplicate credit. A failed or
+   uncertain confirmation triggers a fresh status request. If that refresh
+   fails, confirmation stays disabled until a successful status fetch.
+   Frozen, refunded or inconsistent escrow cannot be released by this screen.
+
+These are simulated balances, not real payment processing. Refunds, disputes,
+withdrawals and production payment integration remain separate work.
