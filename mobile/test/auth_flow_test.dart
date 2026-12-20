@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quranconnect/auth/auth_api.dart';
 import 'package:quranconnect/main.dart';
 import 'package:quranconnect/screens/account.dart';
+import 'package:quranconnect/screens/proposals.dart';
 import 'package:quranconnect/wallet/wallet_api.dart';
 import 'package:quranconnect/learning/learning_api.dart';
 
@@ -12,6 +15,13 @@ class _FakeLearningApi implements LearningApi {
   final List<Proposal> proposals = [];
   ProposalDraft? lastProposalDraft;
   AuthException? proposalError;
+  AuthException? awardError;
+  Completer<void>? awardGate;
+  bool loseAwardResponse = false;
+  int awardCalls = 0;
+  int? awardedRequestId;
+  int? awardedProposalId;
+  String? awardToken;
   final List<LearningNotification> notifications = [];
   int notificationsFetchCount = 0;
   int? lastReadNotification;
@@ -77,6 +87,46 @@ class _FakeLearningApi implements LearningApi {
     proposals.add(proposal);
     return proposal;
   }
+  @override
+  Future<ProposalAwardResult> awardProposal(String token, int requestId, int proposalId) async {
+    awardCalls++;
+    awardedRequestId = requestId;
+    awardedProposalId = proposalId;
+    awardToken = token;
+    final gate = awardGate;
+    if (gate != null) await gate.future;
+    final error = awardError;
+    if (error != null) throw error;
+    final index = requests.indexWhere((item) => item.id == requestId);
+    final job = requests[index];
+    requests[index] = LearningRequest(
+      id: job.id, title: job.title, course: job.course, description: job.description,
+      preferredGender: job.preferredGender, budget: job.budget, schedule: job.schedule,
+      duration: job.duration, status: 'Awarded', createdAt: job.createdAt,
+      proposalCount: job.proposalCount,
+    );
+    for (var i = 0; i < proposals.length; i++) {
+      final item = proposals[i];
+      if (item.jobId == requestId) {
+        proposals[i] = item.withStatuses(
+          status: item.id == proposalId ? 'Awarded' : 'Rejected',
+          jobStatus: 'Awarded',
+        );
+      }
+    }
+    if (loseAwardResponse) {
+      throw const AuthException('Connection lost after the award was saved.');
+    }
+    return ProposalAwardResult(
+      proposal: proposals.firstWhere((item) => item.id == proposalId),
+      escrowId: 51, lockedAmount: '12.50', escrowState: 'held', conversationId: 91,
+      wallet: const WalletSummary(
+        availableBalance: '87.50', heldBalance: '12.50', canAddTestFunds: true,
+      ),
+      replayed: false,
+    );
+  }
+
   @override
   Future<NotificationPageData> listNotifications(String token, {int page = 1}) async {
     notificationsFetchCount++;
@@ -234,6 +284,34 @@ LearningNotification _proposalAlert({int id = 21, bool isRead = false}) =>
       isRead: isRead, createdAt: DateTime(2026, 12, 19),
       requestId: 7,
     );
+
+Proposal _pendingProposal({int id = 101, String name = 'Test Scholar'}) => Proposal(
+  id: id, jobId: 7, jobTitle: 'Learn Tajweed', jobStatus: 'Open',
+  scholarName: name, hourlyRate: '12.50', proposalText: 'I teach beginner Tajweed.',
+  availability: 'Evenings', status: 'Pending', createdAt: DateTime(2026, 12, 19),
+);
+
+_FakeLearningApi _awardFixture() => _FakeLearningApi()
+  ..requests.add(_proposalJob())
+  ..proposals.addAll([_pendingProposal(), _pendingProposal(id: 102, name: 'Other Scholar')]);
+
+Future<void> _showAwardScreen(
+  WidgetTester tester,
+  _FakeLearningApi learning, {
+  bool scholar = false,
+  VoidCallback? onUnauthorized,
+}) async {
+  await tester.binding.setSurfaceSize(const Size(430, 932));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  await tester.pumpWidget(MaterialApp(home: ProposalsScreen(
+    api: learning,
+    token: 'test-token',
+    scholar: scholar,
+    request: learning.requests.first,
+    onUnauthorized: onUnauthorized ?? () {},
+  )));
+  await tester.pumpAndSettle();
+}
 
 void main() {
   testWidgets('Student registration submits details and opens sign-in', (tester) async {
@@ -431,6 +509,7 @@ void main() {
     expect(learning.lastProposalDraft?.proposalText, 'I teach beginner Tajweed.');
     expect(find.text('Pending'), findsOneWidget);
     expect(find.byKey(const Key('proposal-create')), findsNothing);
+    expect(find.text('Accept proposal'), findsNothing);
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.pageBack();
@@ -457,7 +536,7 @@ void main() {
     expect(find.byKey(const Key('proposal-create')), findsNothing);
   });
 
-  testWidgets('Student reviews received proposals without award or submit controls', (tester) async {
+  testWidgets('Student reviews received proposals with accept but not submit controls', (tester) async {
     await tester.binding.setSurfaceSize(const Size(430, 932));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final learning = _FakeLearningApi()..requests.add(_proposalJob());
@@ -474,7 +553,124 @@ void main() {
     expect(find.text('12.50 USD / hour'), findsOneWidget);
     expect(find.text('Pending'), findsOneWidget);
     expect(find.byKey(const Key('proposal-create')), findsNothing);
-    expect(find.text('Award proposal'), findsNothing);
+    expect(find.byKey(const Key('proposal-accept-101')), findsOneWidget);
+  });
+
+
+  testWidgets('Cancel acceptance leaves all proposals and wallet unchanged', (tester) async {
+    final learning = _awardFixture();
+    await _showAwardScreen(tester, learning);
+    await _tapVisible(tester, 'proposal-accept-101');
+    expect(find.text('USD 12.50'), findsOneWidget);
+    expect(find.text('Simulated funds only.'), findsOneWidget);
+    expect(learning.awardCalls, 0);
+    await _tapVisible(tester, 'proposal-award-cancel');
+    expect(learning.awardCalls, 0);
+    expect(find.byKey(const Key('proposal-award-success')), findsNothing);
+    expect(find.byKey(const Key('proposal-accept-101')), findsOneWidget);
+  });
+
+  testWidgets('Student accepts, sees confirmed escrow, and request status refreshes on return', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final learning = _awardFixture();
+    await tester.pumpWidget(QuranConnectApp(api: _FakeAuthApi(), learningApi: learning));
+    await _openRequestProposals(tester);
+    await _tapVisible(tester, 'proposal-accept-101');
+    await _tapVisible(tester, 'proposal-award-confirm');
+    expect(learning.awardCalls, 1);
+    expect(learning.awardedRequestId, 7);
+    expect(learning.awardedProposalId, 101);
+    expect(learning.awardToken, 'fake-test-token');
+    expect(find.byKey(const Key('proposal-award-success')), findsOneWidget);
+    expect(find.text('USD 12.50 reserved in escrow'), findsOneWidget);
+    expect(find.text('Available balance after acceptance: USD 87.50'), findsOneWidget);
+    expect(find.text('Awarded'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Rejected'), 180,
+      scrollable: find.byType(Scrollable).last);
+    expect(find.text('Rejected'), findsOneWidget);
+    expect(find.text('Accept proposal'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Request details'), findsOneWidget);
+    expect(find.text('Awarded'), findsOneWidget);
+  });
+
+  testWidgets('Insufficient funds gives recovery instructions without claiming success', (tester) async {
+    final learning = _awardFixture()
+      ..awardError = const AuthException('Conflict', statusCode: 409, code: 'insufficient_funds');
+    await _showAwardScreen(tester, learning);
+    await _tapVisible(tester, 'proposal-accept-101');
+    await _tapVisible(tester, 'proposal-award-confirm');
+    expect(learning.awardCalls, 1);
+    expect(find.byKey(const Key('proposal-award-error')), findsOneWidget);
+    expect(find.textContaining('Open Wallet from Home'), findsOneWidget);
+    expect(find.byKey(const Key('proposal-award-success')), findsNothing);
+    expect(find.byKey(const Key('proposal-accept-101')), findsOneWidget);
+    expect(learning.proposals.first.status, 'Pending');
+  });
+
+  testWidgets('Pending network request disables other acceptance controls', (tester) async {
+    final gate = Completer<void>();
+    final learning = _awardFixture()..awardGate = gate;
+    await _showAwardScreen(tester, learning);
+    await _tapVisible(tester, 'proposal-accept-101');
+    await tester.tap(find.byKey(const Key('proposal-award-confirm')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(learning.awardCalls, 1);
+    final first = find.byKey(const Key('proposal-accept-101'));
+    expect(tester.widget<FilledButton>(first).onPressed, isNull);
+    final second = find.byKey(const Key('proposal-accept-102'));
+    expect(tester.widget<FilledButton>(second).onPressed, isNull);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(learning.awardCalls, 1);
+    expect(find.byKey(const Key('proposal-award-success')), findsOneWidget);
+  });
+
+  testWidgets('Lost award response reloads server status without a second acceptance', (tester) async {
+    final learning = _awardFixture()..loseAwardResponse = true;
+    await _showAwardScreen(tester, learning);
+    await _tapVisible(tester, 'proposal-accept-101');
+    await _tapVisible(tester, 'proposal-award-confirm');
+    expect(learning.awardCalls, 1);
+    expect(find.byKey(const Key('proposal-award-error')), findsOneWidget);
+    expect(find.byKey(const Key('proposal-award-success')), findsNothing);
+    expect(find.text('Awarded'), findsOneWidget);
+    expect(find.text('Accept proposal'), findsNothing);
+  });
+
+  testWidgets('Scholars never receive acceptance controls', (tester) async {
+    final learning = _awardFixture();
+    await _showAwardScreen(tester, learning, scholar: true);
+    expect(find.text('Pending'), findsWidgets);
+    expect(find.text('Accept proposal'), findsNothing);
+    expect(learning.awardCalls, 0);
+  });
+
+  testWidgets('Closed requests and rejected proposals cannot be accepted', (tester) async {
+    final learning = _awardFixture();
+    learning.proposals[0] = learning.proposals[0].withStatuses(
+      status: 'Pending', jobStatus: 'Closed',
+    );
+    learning.proposals[1] = learning.proposals[1].withStatuses(
+      status: 'Rejected', jobStatus: 'Closed',
+    );
+    await _showAwardScreen(tester, learning);
+    expect(find.text('Accept proposal'), findsNothing);
+    expect(learning.awardCalls, 0);
+  });
+
+  testWidgets('Expired session during acceptance triggers the sign-out callback', (tester) async {
+    final learning = _awardFixture()
+      ..awardError = const AuthException('Expired', statusCode: 401);
+    var unauthorized = 0;
+    await _showAwardScreen(tester, learning, onUnauthorized: () => unauthorized++);
+    await _tapVisible(tester, 'proposal-accept-101');
+    await _tapVisible(tester, 'proposal-award-confirm');
+    expect(unauthorized, 1);
+    expect(find.byKey(const Key('proposal-award-success')), findsNothing);
   });
 
   testWidgets('Proposal form validates the hourly rate before submission', (tester) async {

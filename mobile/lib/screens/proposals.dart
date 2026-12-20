@@ -35,6 +35,17 @@ class _ProposalsScreenState extends State<ProposalsScreen> {
   bool _busy = false;
   bool _hasNext = false;
   String? _error;
+  final _scroll = ScrollController();
+  bool _confirming = false;
+  bool _awarding = false;
+  String? _awardError;
+  ProposalAwardResult? _awardResult;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -43,7 +54,7 @@ class _ProposalsScreenState extends State<ProposalsScreen> {
   }
 
   Future<void> _load(int page) async {
-    if (_busy) return;
+    if (_busy || _awarding || _confirming) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -99,97 +110,267 @@ class _ProposalsScreenState extends State<ProposalsScreen> {
     }
   }
 
+  bool _canAccept(Proposal proposal) =>
+      !widget.scholar && widget.request?.id == proposal.jobId &&
+      proposal.status == 'Pending' && proposal.jobStatus == 'Open' &&
+      _awardResult == null &&
+      !_proposals.any((item) => item.jobStatus != 'Open');
+
+  Future<void> _accept(Proposal proposal) async {
+    if (!_canAccept(proposal) || _busy || _awarding || _confirming || _error != null) {
+      return;
+    }
+    _confirming = true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Accept proposal?'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(proposal.scholarName, style: const TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 12),
+              const Text('Escrow reservation (one hourly rate)'),
+              Text('USD ${proposal.hourlyRate}', style: const TextStyle(
+                color: quranBlue, fontSize: 24, fontWeight: FontWeight.w800,
+              )),
+              const SizedBox(height: 12),
+              const Text(
+                'This amount will be held from your test wallet. The scholar will be notified '
+                'and other pending proposals will be rejected. The funds will not be released yet.',
+              ),
+              const SizedBox(height: 8),
+              const Text('Simulated funds only.', style: TextStyle(color: quranMuted)),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            key: const Key('proposal-award-cancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('proposal-award-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Accept and reserve'),
+          ),
+        ],
+      ),
+    );
+    _confirming = false;
+    if (!mounted || confirmed != true || !_canAccept(proposal) || _busy) return;
+
+    setState(() {
+      _awarding = true;
+      _awardError = null;
+    });
+    var refresh = false;
+    try {
+      final result = await widget.api.awardProposal(
+        widget.token, proposal.jobId, proposal.id,
+      );
+      if (!mounted) return;
+      setState(() {
+        _awardResult = result;
+        // The atomic response confirms that all other pending proposals
+        // are rejected. Refresh the paginated list for authoritative data.
+        _proposals = _proposals.map((item) => item.id == result.proposal.id
+            ? result.proposal
+            : item.withStatuses(
+                status: item.status == 'Pending' ? 'Rejected' : item.status,
+                jobStatus: 'Awarded',
+              )).toList();
+      });
+      refresh = true;
+    } on AuthException catch (error) {
+      if (!mounted) return;
+      if (error.statusCode == 401) {
+        widget.onUnauthorized();
+        return;
+      }
+      setState(() {
+        _awardError = switch (error.code) {
+          'insufficient_funds' =>
+            'Not enough test funds. Open Wallet from Home, add test funds, and return to this proposal.',
+          'scholar_unavailable' => 'This scholar is no longer available or verified.',
+          'invalid_rate' => 'This proposal has an invalid hourly rate and cannot be accepted.',
+          _ => switch (error.statusCode) {
+            403 => 'Your account cannot accept proposals in this environment.',
+            404 || 409 => 'This proposal or request has changed. Review the refreshed list.',
+            _ => 'Could not confirm acceptance. Check the refreshed proposals and wallet before retrying.',
+          },
+        };
+      });
+      // An ambiguous response may have committed on the server. Reload
+      // the list before enabling another acceptance, rather than guessing.
+      refresh = error.code != 'insufficient_funds' && error.statusCode != 403;
+    } finally {
+      if (mounted) {
+        setState(() => _awarding = false);
+        if (_scroll.hasClients) _scroll.jumpTo(0);
+      }
+    }
+    if (mounted && refresh) await _load(1);
+  }
+
   @override
   Widget build(BuildContext context) {
     final request = widget.request;
     final title = !widget.scholar
         ? 'Received proposals'
         : request == null ? 'My proposals' : 'Your proposal';
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(title),
-        actions: [
-          IconButton(
-            key: const Key('proposal-refresh'),
-            tooltip: 'Refresh proposals',
-            onPressed: _busy ? null : () => _load(1),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: _busy && _page == 0
-            ? const Center(child: CircularProgressIndicator())
-            : RefreshIndicator(
-                onRefresh: () => _load(1),
-                child: ListView(
-                  key: const Key('proposal-list'),
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.all(20),
-                  children: [
-                    if (request != null) ...[
-                      Text(request.title, style: const TextStyle(
-                        color: quranInk, fontSize: 24, fontWeight: FontWeight.w800,
-                      )),
-                      const SizedBox(height: 6),
-                      Text('Budget: ${request.budget} USD',
-                        style: const TextStyle(color: quranMuted)),
-                      const SizedBox(height: 20),
-                    ],
-                    if (_busy) const LinearProgressIndicator(),
-                    if (_error != null) ...[
-                      Text(_error!, key: const Key('proposal-list-error'),
-                        style: TextStyle(color: Theme.of(context).colorScheme.error)),
-                      const SizedBox(height: 12),
-                      OutlinedButton(
-                        onPressed: _busy ? null : () => _load(1),
-                        child: const Text('Try again'),
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    if (_page > 0) ...[
-                      Text('$_count ${_count == 1 ? 'proposal' : 'proposals'}',
-                        style: const TextStyle(color: quranMuted)),
-                      const SizedBox(height: 12),
-                    ],
-                    if (_page > 0 && _proposals.isEmpty && _error == null) ...[
-                      _EmptyProposals(scholar: widget.scholar, request: request),
-                      if (widget.scholar && request != null && widget.requiresVerification)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 16),
-                          child: Text(
-                            'Scholar verification is required before submitting proposals.',
-                            key: Key('proposal-verification-required'),
-                            style: TextStyle(color: quranMuted, height: 1.5),
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      if (_canSubmit) ...[
-                        const SizedBox(height: 22),
-                        FilledButton.icon(
-                          key: const Key('proposal-create'),
-                          onPressed: _submit,
-                          icon: const Icon(Icons.edit_outlined),
-                          label: const Text('Write a proposal'),
-                        ),
+    return PopScope<void>(
+      canPop: !_awarding,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(title),
+          actions: [
+            IconButton(
+              key: const Key('proposal-refresh'),
+              tooltip: 'Refresh proposals',
+              onPressed: _busy || _awarding ? null : () => _load(1),
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+        ),
+        body: SafeArea(
+          child: _busy && _page == 0
+              ? const Center(child: CircularProgressIndicator())
+              : RefreshIndicator(
+                  onRefresh: () => _load(1),
+                  child: ListView(
+                    key: const Key('proposal-list'),
+                    controller: _scroll,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(20),
+                    children: [
+                      if (request != null) ...[
+                        Text(request.title, style: const TextStyle(
+                          color: quranInk, fontSize: 24, fontWeight: FontWeight.w800,
+                        )),
+                        const SizedBox(height: 6),
+                        Text('Budget: ${request.budget} USD',
+                          style: const TextStyle(color: quranMuted)),
+                        const SizedBox(height: 20),
                       ],
+                      if (_busy || _awarding) const LinearProgressIndicator(),
+                      if (_awarding) ...[
+                        const SizedBox(height: 8),
+                        const Text('Confirming acceptance…', style: TextStyle(color: quranMuted)),
+                      ],
+                      if (_awardResult != null) ...[
+                        _AwardSummary(result: _awardResult!),
+                        const SizedBox(height: 16),
+                      ],
+                      if (_awardError != null) ...[
+                        Text(_awardError!, key: const Key('proposal-award-error'),
+                          style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                        const SizedBox(height: 12),
+                      ],
+                      if (_error != null) ...[
+                        Text(_error!, key: const Key('proposal-list-error'),
+                          style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                        const SizedBox(height: 12),
+                        OutlinedButton(
+                          onPressed: _busy ? null : () => _load(1),
+                          child: const Text('Try again'),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      if (_page > 0) ...[
+                        Text('$_count ${_count == 1 ? 'proposal' : 'proposals'}',
+                          style: const TextStyle(color: quranMuted)),
+                        const SizedBox(height: 12),
+                      ],
+                      if (_page > 0 && _proposals.isEmpty && _error == null) ...[
+                        _EmptyProposals(scholar: widget.scholar, request: request),
+                        if (widget.scholar && request != null && widget.requiresVerification)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 16),
+                            child: Text(
+                              'Scholar verification is required before submitting proposals.',
+                              key: Key('proposal-verification-required'),
+                              style: TextStyle(color: quranMuted, height: 1.5),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        if (_canSubmit) ...[
+                          const SizedBox(height: 22),
+                          FilledButton.icon(
+                            key: const Key('proposal-create'),
+                            onPressed: _submit,
+                            icon: const Icon(Icons.edit_outlined),
+                            label: const Text('Write a proposal'),
+                          ),
+                        ],
+                      ],
+                      for (final proposal in _proposals) ...[
+                        _ProposalCard(
+                          proposal: proposal,
+                          scholar: widget.scholar,
+                          showAccept: _canAccept(proposal),
+                          onAccept: _busy || _awarding || _error != null
+                              ? null : () => _accept(proposal),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      if (_hasNext)
+                        OutlinedButton(
+                          key: const Key('proposal-next-page'),
+                          onPressed: _busy || _awarding ? null : () => _load(_page + 1),
+                          child: const Text('Load more proposals'),
+                        ),
                     ],
-                    for (final proposal in _proposals) ...[
-                      _ProposalCard(proposal: proposal, scholar: widget.scholar),
-                      const SizedBox(height: 12),
-                    ],
-                    if (_hasNext)
-                      OutlinedButton(
-                        key: const Key('proposal-next-page'),
-                        onPressed: _busy ? null : () => _load(_page + 1),
-                        child: const Text('Load more proposals'),
-                      ),
-                  ],
+                  ),
                 ),
-              ),
+        ),
       ),
     );
   }
+}
+
+class _AwardSummary extends StatelessWidget {
+  const _AwardSummary({required this.result});
+  final ProposalAwardResult result;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: const Key('proposal-award-success'),
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: quranTint,
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Proposal accepted', style: TextStyle(
+          color: quranInk, fontSize: 19, fontWeight: FontWeight.w800,
+        )),
+        const SizedBox(height: 8),
+        Text(result.proposal.scholarName, style: const TextStyle(color: quranInk)),
+        const SizedBox(height: 12),
+        Text('USD ${result.lockedAmount} reserved in escrow',
+          style: const TextStyle(color: quranBlue, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        Text('Available balance after acceptance: USD ${result.wallet.availableBalance}',
+          style: const TextStyle(color: quranInk)),
+        const SizedBox(height: 4),
+        Text('Total in escrow after acceptance: USD ${result.wallet.heldBalance}',
+          style: const TextStyle(color: quranMuted)),
+        const SizedBox(height: 8),
+        Text(
+          result.escrowState == 'frozen'
+              ? 'The reservation is frozen and has not been released.'
+              : 'Test funds are held, not paid to the scholar yet.',
+          style: const TextStyle(color: quranMuted),
+        ),
+      ],
+    ),
+  );
 }
 
 class _EmptyProposals extends StatelessWidget {
@@ -227,10 +408,17 @@ class _EmptyProposals extends StatelessWidget {
 }
 
 class _ProposalCard extends StatelessWidget {
-  const _ProposalCard({required this.proposal, required this.scholar});
+  const _ProposalCard({
+    required this.proposal,
+    required this.scholar,
+    required this.showAccept,
+    required this.onAccept,
+  });
 
   final Proposal proposal;
   final bool scholar;
+  final bool showAccept;
+  final VoidCallback? onAccept;
 
   @override
   Widget build(BuildContext context) {
@@ -286,6 +474,17 @@ class _ProposalCard extends StatelessWidget {
           const SizedBox(height: 14),
           Text(proposal.proposalText,
             style: const TextStyle(color: quranInk, height: 1.45)),
+          if (showAccept) ...[
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                key: ValueKey('proposal-accept-${proposal.id}'),
+                onPressed: onAccept,
+                child: const Text('Accept proposal'),
+              ),
+            ),
+          ],
         ],
       ),
     );
