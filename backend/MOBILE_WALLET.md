@@ -48,9 +48,10 @@ card details, charges money, or permits withdrawals. Students may credit their
 test wallet; scholars can only view balances and transaction history.
 
 Held balance is the sum of the user's held/frozen escrow records, not spendable
-funds. No mobile award, release or refund endpoints are introduced at this
-stage. These will be implemented as atomic server-driven transitions with the
-proposal award flow. Do not deploy these development endpoints with real money.
+funds. Accepting a proposal now reserves one proposed hourly rate in escrow;
+see [proposal award](MOBILE_AWARDS.md). Release, refund and withdrawal are not
+implemented in the mobile API yet. Do not deploy these development endpoints
+with real money.
 
 ## Mobile client
 
