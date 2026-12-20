@@ -56,9 +56,16 @@ const notificationData = {
 
 const awardData = {
   'proposal': {
-    ...proposalData,
-    'status': 'Awarded',
+    'id': 11,
+    'job_id': 7,
+    'job_title': 'Learn Tajweed',
     'job_status': 'Awarded',
+    'scholar_name': 'Test Scholar',
+    'hourly_rate': '12.50',
+    'proposal_text': 'I can teach beginner Tajweed.',
+    'availability': 'Weekday evenings',
+    'status': 'Awarded',
+    'created_at': '2026-12-19T12:00:00Z',
   },
   'escrow': {
     'id': 51,
