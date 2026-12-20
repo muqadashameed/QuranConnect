@@ -22,6 +22,28 @@ class NotificationSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_request_id(self, obj):
+        if obj.type == "completion":
+            receipt = (
+                getattr(obj, "mobile_student_completion", None)
+                or getattr(obj, "mobile_scholar_completion", None)
+            )
+            if receipt is None:
+                return None
+            job = receipt.job
+            escrow = receipt.escrow
+            if (
+                job.status != "Closed" or escrow.current_state != "released"
+                or escrow.job_id != job.pk
+                or escrow.student_id != job.student_id
+                or escrow.tutor_id != job.awarded_teacher_id
+            ):
+                return None
+            if (
+                (receipt.student_notification_id == obj.pk and job.student_id == obj.user_id)
+                or (receipt.scholar_notification_id == obj.pk and job.awarded_teacher_id == obj.user_id)
+            ):
+                return job.pk
+            return None
         # Older or deleted proposals have no deep link. Only link to a
         # request still owned by this notification's recipient.
         if obj.type != "proposal" or obj.proposal_id is None:
@@ -56,6 +78,8 @@ class NotificationListView(PrivateAPIView):
         owned = Notification.objects.filter(user=request.user)
         queryset = owned.select_related(
             "proposal__job",
+            "mobile_student_completion__job", "mobile_student_completion__escrow",
+            "mobile_scholar_completion__job", "mobile_scholar_completion__escrow",
             "mobile_message_request__message__conversation__job",
             "mobile_message_request__message__conversation__student",
             "mobile_message_request__message__conversation__teacher",
