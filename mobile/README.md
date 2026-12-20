@@ -45,10 +45,11 @@ flutter run --dart-define=QURANCONNECT_API_BASE_URL=https://your-api.example/api
 - Verified scholar proposal submission, received proposal review for the owning student, and a paginated My proposals screen
 - Student proposal notifications and scholar verification decision notifications with unread counts
 - Scholar verification form, native document selection, server review status and admin feedback
-- Clearly marked module previews for scholar search, AI tutor, recitation, messages and wallet
+- Live student wallet and scholar earnings, simulated deposits and paginated transaction history
+- Clearly marked module previews for scholar search, AI tutor, recitation and messages
 
 The token is held only in memory. Restarting the app requires signing in again.
-Secure persistent session storage, proposal awarding, messaging, wallet and AI services are subsequent milestones. The dashboard navigation follows the approved FYP student request / scholar proposal workflow; no placeholder module displays fabricated backend data. The isolated
+Secure persistent session storage, proposal awarding, escrow release and refunds, messaging and AI services are subsequent milestones. The dashboard navigation follows the approved FYP student request / scholar proposal workflow; no placeholder module displays fabricated backend data. The isolated
 backend and local HTTP connection are not production deployments.
 
 ## Code organization
@@ -73,7 +74,7 @@ submissions and enforces account ownership.
 
 Document verification is connected; awarding remains a separate milestone. No money is
 deducted on proposal submission, and no award control is displayed until the
-wallet and escrow implementation is available.
+proposal award and escrow transition implementation is available.
 
 ## Testing proposal notifications
 
@@ -104,3 +105,18 @@ Returning to the dashboard refreshes the authenticated account so approved
 scholars can submit proposals. Pending/approved submissions are read-only;
 rejected scholars must select both documents again. Never use real identity
 information on local HTTP. The picker can create temporary OS-managed copies.
+
+## Testing the mobile wallet
+
+Apply the [wallet backend migrations](../backend/MOBILE_WALLET.md), then run the
+mobile server and app. Sign in as a student and open **Wallet** on the dashboard.
+Enter a simulated amount between USD 0.01 and 1000.00, submit it and verify the
+updated balance and transaction. Refresh, leave and reopen the wallet to check
+that the balance persists on the server. A scholar can open **Earnings and wallet**
+but cannot add test funds. The held balance represents active escrow, not funds
+available for spending; awarding, release and refund actions are not yet connected.
+
+A deposit request ID is retained for an ambiguous retry in the current signed-in
+app session, including when returning to the wallet screen. After an uncertain
+response and app restart or sign-out, check the existing transaction history before
+starting a new deposit. No real money, card payments or withdrawals are supported.

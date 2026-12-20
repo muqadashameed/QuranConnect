@@ -51,3 +51,8 @@ Held balance is the sum of the user's held/frozen escrow records, not spendable
 funds. No mobile award, release or refund endpoints are introduced at this
 stage. These will be implemented as atomic server-driven transitions with the
 proposal award flow. Do not deploy these development endpoints with real money.
+
+## Mobile client
+
+The student and scholar dashboard wallet screens use these endpoints. See the
+[Flutter testing instructions](../mobile/README.md#testing-the-mobile-wallet).
