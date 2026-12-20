@@ -10,6 +10,7 @@ import 'package:quranconnect/screens/proposals.dart';
 import 'package:quranconnect/wallet/wallet_api.dart';
 import 'package:quranconnect/learning/learning_api.dart';
 import 'fakes/fake_messaging_api.dart';
+import 'fakes/fake_completion_api.dart';
 
 class _FakeLearningApi implements LearningApi {
   final List<LearningRequest> requests = [];
@@ -28,6 +29,35 @@ class _FakeLearningApi implements LearningApi {
   int notificationsFetchCount = 0;
   int? lastReadNotification;
   AuthException? notificationError;
+  final completion = FakeCompletionApi();
+
+  @override
+  Future<LessonCompletion> getCompletion(String token, int requestId) =>
+      completion.getCompletion(token, requestId);
+
+  @override
+  Future<LessonCompletion> completeLesson(String token, int requestId) async {
+    final result = await completion.completeLesson(token, requestId);
+    final index = requests.indexWhere((item) => item.id == requestId);
+    if (index >= 0) {
+      final job = requests[index];
+      requests[index] = LearningRequest(
+        id: job.id, title: job.title, course: job.course, description: job.description,
+        preferredGender: job.preferredGender, budget: job.budget, schedule: job.schedule,
+        duration: job.duration, status: result.requestStatus, createdAt: job.createdAt,
+        proposalCount: job.proposalCount,
+      );
+    }
+    for (var i = 0; i < proposals.length; i++) {
+      final item = proposals[i];
+      if (item.jobId == requestId) {
+        proposals[i] = item.withStatuses(
+          status: item.status, jobStatus: result.requestStatus,
+        );
+      }
+    }
+    return result;
+  }
 
   @override
   Future<LearningRequestPage> listRequests(String token, {int page = 1}) async =>

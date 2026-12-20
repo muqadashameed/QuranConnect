@@ -1,5 +1,8 @@
 import '../api/json_api_client.dart';
 import '../wallet/wallet_api.dart';
+import 'completion.dart';
+
+export 'completion.dart';
 
 const learningCourses = {
   'Hifz': 'Hifz (Memorization)',
@@ -287,7 +290,7 @@ class NotificationPageData {
   final bool hasNext;
 }
 
-abstract interface class LearningApi {
+abstract interface class LearningApi implements LessonCompletionApi {
   Future<LearningRequestPage> listRequests(String token, {int page = 1});
   Future<LearningRequest> getRequest(String token, int id);
   Future<LearningRequest> createRequest(String token, LearningRequestDraft draft);
@@ -418,6 +421,33 @@ class DjangoLearningApi implements LearningApi {
       throw const AuthException('The server returned an invalid award result. Refresh and check your wallet.');
     }
   }
+
+  LessonCompletion _parseCompletion(Map<String, dynamic> json, int requestId, {required bool write}) {
+    try {
+      final result = LessonCompletion.fromJson(json);
+      if (result.requestId != requestId || (write && !result.isCompleted)) {
+        throw const FormatException('Unexpected completion result');
+      }
+      return result;
+    } on FormatException {
+      throw const AuthException('The server returned an invalid completion status. Refresh and check your wallet.');
+    } on TypeError {
+      throw const AuthException('The server returned an invalid completion status. Refresh and check your wallet.');
+    }
+  }
+
+  @override
+  Future<LessonCompletion> getCompletion(String token, int requestId) async =>
+      _parseCompletion(await _client.request(
+        'GET', '../learning/requests/$requestId/completion/', expectedStatus: 200, token: token,
+      ), requestId, write: false);
+
+  @override
+  Future<LessonCompletion> completeLesson(String token, int requestId) async =>
+      _parseCompletion(await _client.request(
+        'POST', '../learning/requests/$requestId/completion/', expectedStatus: 200,
+        token: token, data: const {},
+      ), requestId, write: true);
 
   @override
   Future<NotificationPageData> listNotifications(String token, {int page = 1}) async {

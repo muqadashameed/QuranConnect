@@ -197,6 +197,10 @@ class JsonApiClient {
         final code = body['code'];
         if (code is String && const {
           'insufficient_funds', 'scholar_unavailable', 'invalid_rate', 'award_conflict',
+          'completion_conflict', 'not_awarded', 'escrow_inconsistent', 'award_inconsistent',
+          'reservation_inconsistent', 'completion_inconsistent', 'escrow_frozen',
+          'escrow_refunded', 'escrow_released', 'wallet_limit', 'already_completed',
+          'simulation_disabled', 'student_confirmation_required',
         }.contains(code)) {
           return code;
         }
