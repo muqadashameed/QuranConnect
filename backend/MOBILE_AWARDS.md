@@ -55,5 +55,7 @@ python manage.py test apps.mobile_api --settings=config.mobile_dev_settings
 No new database migrations are needed. The existing bookings, payments and
 notifications tables are reused. All tests use Django's separate test database.
 
-The Flutter acceptance UI is a subsequent milestone. Escrow release, refunds,
-disputes, real deposits and withdrawals are not implemented by this endpoint.
+The Flutter acceptance UI uses this endpoint. The separate [lesson completion
+API](MOBILE_COMPLETION.md) releases the reserved amount when the student confirms
+a completed lesson. Refunds, disputes, real deposits and withdrawals remain out
+of scope.

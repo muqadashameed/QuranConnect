@@ -49,8 +49,10 @@ test wallet; scholars can only view balances and transaction history.
 
 Held balance is the sum of the user's held/frozen escrow records, not spendable
 funds. Accepting a proposal now reserves one proposed hourly rate in escrow;
-see [proposal award](MOBILE_AWARDS.md). Release, refund and withdrawal are not
-implemented in the mobile API yet. Do not deploy these development endpoints
+see [proposal award](MOBILE_AWARDS.md). The student can confirm a completed
+lesson through [lesson completion](MOBILE_COMPLETION.md), releasing the reserved
+amount to the scholar without another student charge. Refunds and withdrawals
+are not implemented in the mobile API yet. Do not deploy these development endpoints
 with real money.
 
 ## Mobile client
