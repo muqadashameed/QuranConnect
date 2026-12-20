@@ -47,10 +47,11 @@ flutter run --dart-define=QURANCONNECT_API_BASE_URL=https://your-api.example/api
 - Scholar verification form, native document selection, server review status and admin feedback
 - Live student wallet and scholar earnings, simulated deposits and paginated transaction history
 - Student proposal acceptance, confirmation of one hourly rate in simulated escrow, and updated request/proposal status
-- Clearly marked module previews for scholar search, AI tutor, recitation and messages
+- Student and scholar conversation inbox, text chat, unread badges and linked message alerts
+- Clearly marked module previews for scholar search, AI tutor and recitation
 
 The token is held only in memory. Restarting the app requires signing in again.
-Secure persistent session storage, escrow release and refunds, messaging and AI services are subsequent milestones. The dashboard navigation follows the approved FYP student request / scholar proposal workflow; no placeholder module displays fabricated backend data. The isolated
+Secure persistent session storage, escrow release and refunds, and AI services are subsequent milestones. The dashboard navigation follows the approved FYP student request / scholar proposal workflow; no placeholder module displays fabricated backend data. The isolated
 backend and local HTTP connection are not production deployments.
 
 ## Code organization
@@ -58,6 +59,7 @@ backend and local HTTP connection are not production deployments.
 - `lib/api/`: shared JSON networking and error handling
 - `lib/auth/`: authentication models and calls
 - `lib/learning/`: typed learning request and proposal models and calls
+- `lib/messaging/`: typed conversation and message API, session-scoped send retries
 - `lib/verification/`: typed verification API and native document selection
 - `lib/screens/`: onboarding, authentication and signed-in account
 - `lib/theme.dart`: shared QuranConnect visual theme
@@ -147,7 +149,33 @@ from a notification. The API alone decides the award amount and wallet balances.
 During acceptance the app disables other acceptance actions. If the result
 cannot be confirmed, it reloads the proposals before allowing another attempt;
 check the wallet history as well. Repeating an already completed award does not
-reserve the amount twice. Messaging, release, refunds, withdrawals and real
+reserve the amount twice. Release, refunds, withdrawals and real
 payments are still outside this milestone.
 
 Run `flutter analyze` and `flutter test` before emulator testing.
+
+## Testing conversations
+
+Use the already migrated [mobile messaging backend](../backend/MOBILE_MESSAGING.md).
+No additional migrations or Flutter packages are introduced by the chat screens.
+
+1. Accept a scholar proposal using disposable local test accounts and simulated funds.
+2. Sign in as the student, open **Messages**, and select the awarded request.
+3. Send a text message, then sign out and sign in as the selected scholar.
+4. Check the unread badge and open the chat from Messages or the notification bell.
+5. Send a reply, switch back to the student, and confirm delivery and read receipts.
+6. With chat open, a new message from the other participant appears during foreground polling.
+7. Check that an unrelated account has no access to the conversation.
+
+Inbox pagination and older history use server-side paging. Inbox refresh runs
+every ten seconds while its first page is visible; chat refresh polls every
+five seconds while visible. Pull to refresh the inbox or use its refresh button.
+Reading a conversation near the newest messages acknowledges incoming messages;
+fetching the inbox alone does not. A failed/uncertain send keeps its text and
+request UUID in memory so a retry cannot create a duplicate server message.
+If the app is restarted or the account signs out after an uncertain send,
+check the chat history before sending again.
+
+This milestone provides foreground text messaging, not background push,
+WebSockets, attachments, typing indicators or voice/video calls. Closed
+conversations are read-only. All tests use simulated local accounts.
