@@ -67,6 +67,64 @@ void main() {
     expect(analyzeEnabled(tester), isFalse);
   });
 
+  testWidgets('Imported recording can be played and requires consent before analysis', (tester) async {
+    final api = FakeRecitationApi();
+    final audio = FakeRecitationAudio();
+    audio.importedBytes = audio.bytes;
+    await openRecitation(tester, api, audio);
+    await tap(tester, 'recitation-load');
+    await tap(tester, 'recitation-import');
+    expect(audio.imports, 1);
+    expect(audio.starts, 0);
+    expect(find.text('Imported recording ready'), findsOneWidget);
+    expect(key('recitation-timer'), findsNothing);
+    expect(api.uploads, 0);
+    expect(analyzeEnabled(tester), isFalse);
+    await tap(tester, 'recitation-play');
+    expect(audio.plays, 1);
+    audio.completePlayback!();
+    await tester.pumpAndSettle();
+    await tap(tester, 'recitation-consent');
+    await tap(tester, 'recitation-analyze');
+    expect(api.uploads, 1);
+    expect(api.lastBytes, same(audio.bytes));
+    expect(api.lastConsent, isTrue);
+    await tap(tester, 'recitation-discard');
+    expect(audio.discards, 1);
+    expect(key('recitation-score'), findsNothing);
+    expect(key('recitation-import'), findsOneWidget);
+    expect(key('recitation-consent'), findsNothing);
+  });
+
+  testWidgets('Cancelling import does not create a recording or upload audio', (tester) async {
+    final api = FakeRecitationApi();
+    final audio = FakeRecitationAudio();
+    await openRecitation(tester, api, audio);
+    await tap(tester, 'recitation-load');
+    await tap(tester, 'recitation-import');
+    expect(audio.imports, 1);
+    expect(key('recitation-error'), findsNothing);
+    expect(key('recitation-consent'), findsNothing);
+    expect(api.uploads, 0);
+  });
+
+  testWidgets('Invalid import is retryable without uploading', (tester) async {
+    final api = FakeRecitationApi();
+    final audio = FakeRecitationAudio()
+      ..importError = const AuthException('Choose a valid WAV file.');
+    await openRecitation(tester, api, audio);
+    await tap(tester, 'recitation-load');
+    await tap(tester, 'recitation-import');
+    expect(find.text('Choose a valid WAV file.'), findsOneWidget);
+    expect(key('recitation-consent'), findsNothing);
+    expect(api.uploads, 0);
+    audio.importError = null;
+    audio.importedBytes = audio.bytes;
+    await tap(tester, 'recitation-import');
+    expect(key('recitation-error'), findsNothing);
+    expect(analyzeEnabled(tester), isFalse);
+  });
+
   testWidgets('Invalid selectors and absent verse block recording', (tester) async {
     final api = FakeRecitationApi()..loadError = const AuthException('Not found', statusCode: 404);
     final audio = FakeRecitationAudio();

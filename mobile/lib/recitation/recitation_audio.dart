@@ -3,15 +3,18 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
 import '../api/json_api_client.dart';
+import 'imported_wav.dart';
 import 'recitation_api.dart';
 
 abstract interface class RecitationAudio {
   Future<void> start();
   Future<Uint8List> stop();
+  Future<Uint8List?> importRecording();
   Future<void> play(void Function() onComplete);
   Future<void> stopPlayback();
   Future<void> discard();
@@ -99,6 +102,50 @@ class DeviceRecitationAudio implements RecitationAudio {
         throw const AuthException('The recording is empty or too large. Please record again.');
       }
       return await file.readAsBytes();
+    } catch (_) {
+      await _clear();
+      rethrow;
+    }
+  });
+
+  @override
+  Future<Uint8List?> importRecording() => _run(() async {
+    if (_closed || _recording || _path != null) {
+      throw const AuthException('Discard the current recording before importing another.');
+    }
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['wav'],
+      allowMultiple: false,
+      withData: false,
+    );
+    if (result == null || _closed) return null;
+    final selected = result.files.single;
+    final path = selected.path;
+    if (path == null || selected.size > maxRecitationBytes) {
+      throw const AuthException('Choose an accessible WAV file no larger than 6 MiB.');
+    }
+    try {
+      final buffer = BytesBuilder(copy: false);
+      await for (final chunk in File(path).openRead()) {
+        if (_closed) return null;
+        if (buffer.length + chunk.length > maxRecitationBytes) {
+          throw const AuthException('Choose a WAV file no larger than 6 MiB.');
+        }
+        buffer.add(chunk);
+      }
+      final bytes = buffer.takeBytes();
+      validateImportedWav(bytes);
+      if (_closed) return null;
+      final temp = await getTemporaryDirectory();
+      _directory = await temp.createTemp('qc-recitation-');
+      final privatePath = '${_directory!.path}/recitation.wav';
+      await File(privatePath).writeAsBytes(bytes);
+      _path = privatePath;
+      return bytes;
+    } on IOException {
+      await _clear();
+      throw const AuthException('Could not read or save the selected recording.');
     } catch (_) {
       await _clear();
       rethrow;

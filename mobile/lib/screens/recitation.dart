@@ -33,6 +33,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
   String? _error;
   int _seconds = 0;
   bool _recording = false, _playing = false, _consent = false;
+  bool _imported = false;
   bool _busy = false, _expired = false, _background = false;
   static const _limit = 55;
 
@@ -123,7 +124,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
   Future<void> _start() async {
     if (_locked || _recording || _playing || _verse == null) return;
     _begin();
-    setState(() { _bytes = null; _result = null; _consent = false; _seconds = 0; });
+    setState(() { _bytes = null; _result = null; _consent = false; _seconds = 0; _imported = false; });
     try {
       await _audio.start();
       if (!mounted) return;
@@ -163,6 +164,27 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
     }
   }
 
+  Future<void> _importRecording() async {
+    if (_locked || _recording || _playing || _verse == null || _bytes != null) return;
+    _begin();
+    try {
+      final bytes = await _audio.importRecording();
+      if (mounted && bytes != null) {
+        setState(() {
+          _bytes = bytes;
+          _imported = true;
+          _seconds = 0;
+          _consent = false;
+          _result = null;
+        });
+      }
+    } catch (error) {
+      _handleError(error, 'Could not open the recording. Try another WAV file.');
+    } finally {
+      _finish();
+    }
+  }
+
   Future<void> _togglePlayback() async {
     if (_locked || _recording || _bytes == null) return;
     _begin();
@@ -194,7 +216,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
     _begin();
     setState(() {
       _recording = false; _playing = false; _bytes = null;
-      _result = null; _consent = false; _seconds = 0;
+      _result = null; _consent = false; _seconds = 0; _imported = false;
       if (changeVerse) _verse = null;
     });
     try {
@@ -288,16 +310,16 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
                 const Text('Your recording', style: TextStyle(
                   fontSize: 19, fontWeight: FontWeight.w700, color: quranInk)),
                 const SizedBox(height: 8),
-                const Text('Record one verse (1–55 seconds). Audio stays on your device until you choose to send it to Groq for transcription.',
+                const Text('Record one verse (1–55 seconds), or choose an existing WAV file (1–60 seconds). Audio stays on your device until you choose to send it to Groq for transcription.',
                   style: TextStyle(color: quranMuted, height: 1.45)),
                 const SizedBox(height: 16),
                 Center(child: Icon(_recording ? Icons.mic : Icons.mic_none,
                   size: 38, color: _recording ? Colors.red.shade700 : quranBlue)),
-                Center(child: Text('00:${_seconds.toString().padLeft(2, '0')}',
+                if (!_imported) Center(child: Text('00:${_seconds.toString().padLeft(2, '0')}',
                   key: const Key('recitation-timer'), style: const TextStyle(
                     fontSize: 32, fontWeight: FontWeight.w700, color: quranInk))),
                 Center(child: Text(_recording ? 'Recording…' : _bytes == null ?
-                  'Ready to record' : 'Recording ready', style: const TextStyle(color: quranMuted))),
+                  'Ready to record or upload' : _imported ? 'Imported recording ready' : 'Recording ready', style: const TextStyle(color: quranMuted))),
                 const SizedBox(height: 14),
                 if (_recording)
                   FilledButton.icon(key: const Key('recitation-stop'),
@@ -308,6 +330,15 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
                     onPressed: _locked || _playing ? null : _start,
                     icon: const Icon(Icons.mic_none),
                     label: Text(_bytes == null ? 'Start recording' : 'Record again')),
+                if (_bytes == null && !_recording) ...[
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(key: const Key('recitation-import'),
+                    onPressed: _locked ? null : _importRecording,
+                    icon: const Icon(Icons.upload_file),
+                    label: const Text('Upload recording')),
+                  const Text('WAV only · mono, 16-bit PCM · up to 6 MiB',
+                    style: TextStyle(color: quranMuted, fontSize: 12)),
+                ],
                 if (_bytes != null && !_recording) ...[
                   const SizedBox(height: 10),
                   OutlinedButton.icon(key: const Key('recitation-play'),

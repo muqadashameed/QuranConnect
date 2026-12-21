@@ -50,7 +50,9 @@ class FakeRecitationApi implements RecitationApi {
 class FakeRecitationAudio implements RecitationAudio {
   final bytes = Uint8List(128);
   int starts = 0, stops = 0, plays = 0, playbackStops = 0, discards = 0, disposals = 0;
-  AuthException? startError;
+  AuthException? startError, importError;
+  Uint8List? importedBytes;
+  int imports = 0;
   void Function()? completePlayback;
   @override
   Future<void> start() async {
@@ -61,6 +63,12 @@ class FakeRecitationAudio implements RecitationAudio {
   Future<Uint8List> stop() async {
     stops++;
     return bytes;
+  }
+  @override
+  Future<Uint8List?> importRecording() async {
+    imports++;
+    if (importError case final error?) throw error;
+    return importedBytes;
   }
   @override
   Future<void> play(void Function() onComplete) async {

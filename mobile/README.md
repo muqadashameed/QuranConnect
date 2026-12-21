@@ -348,3 +348,21 @@ retention depends on its policy. The score measures recognized wording,
 not pronunciation, makharij or Tajweed rules. Speech recognition can make
 mistakes. Consult a qualified scholar. Tests use fake recording sessions
 and synthetic text rather than live audio.
+
+
+### Importing an existing recitation
+
+After loading the exact verse, choose **Upload recording** to select an
+existing standard mono 16-bit PCM WAV file (8–48 kHz, 1–60 seconds, at
+most 6 MiB). MP3, M4A, stereo and compressed WAV are not supported by this
+import workflow. Choose a non-silent recording of the selected ayah only.
+No new dependencies or backend migrations are required.
+
+The file picker reads a bounded local copy and validates the WAV before
+making preview or analysis available. Choosing a file does not contact
+Groq; listen locally and explicitly consent before analyzing. Discard the
+current clip before choosing another. Cancelling the picker changes
+nothing, and a rejected file can be replaced. The app removes its private
+copy on discard or normal exit; it never deletes the original source file.
+The platform file picker may maintain its own temporary cache.
+Test file selection, playback, rejection and cancellation on both platforms.
