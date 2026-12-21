@@ -1,0 +1,171 @@
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
+import '../api/json_api_client.dart';
+
+const maxRecitationBytes = 6 * 1024 * 1024;
+
+class RecitationVerse {
+  const RecitationVerse({required this.surah, required this.ayah,
+    required this.reference, required this.arabic, required this.excerpt});
+
+  factory RecitationVerse.fromJson(Map<String, dynamic> json) {
+    final surah = json['surah'] as int;
+    final ayah = json['ayah'] as int;
+    final reference = json['reference'] as String;
+    final arabic = json['arabic'] as String;
+    final excerpt = json['excerpt'] as String;
+    if (surah < 1 || surah > 114 || ayah < 1 || ayah > 286 ||
+        reference != 'Quran $surah:$ayah' || arabic.trim().isEmpty ||
+        excerpt.trim().isEmpty) {
+      throw const FormatException('Invalid verse');
+    }
+    return RecitationVerse(surah: surah, ayah: ayah, reference: reference,
+      arabic: arabic, excerpt: excerpt);
+  }
+
+  final int surah, ayah;
+  final String reference, arabic, excerpt;
+}
+
+enum WordMatch { correct, wrong, missing, extra }
+
+class RecitationWord {
+  const RecitationWord({required this.expected, required this.heard, required this.match});
+  factory RecitationWord.fromJson(Map<String, dynamic> json) {
+    final expected = json['expected'] as String?;
+    final heard = json['heard'] as String?;
+    final match = switch (json['status']) {
+      'correct' => WordMatch.correct,
+      'wrong' => WordMatch.wrong,
+      'missing' => WordMatch.missing,
+      'extra' => WordMatch.extra,
+      _ => throw const FormatException('Unknown word status'),
+    };
+    if ((expected != null && expected.trim().isEmpty) ||
+        (heard != null && heard.trim().isEmpty) ||
+        ((expected == null) != (match == WordMatch.extra)) ||
+        ((heard == null) != (match == WordMatch.missing))) {
+      throw const FormatException('Invalid alignment');
+    }
+    return RecitationWord(expected: expected, heard: heard, match: match);
+  }
+  final String? expected, heard;
+  final WordMatch match;
+}
+
+class RecitationResult {
+  const RecitationResult({required this.verse, required this.transcript,
+    required this.wordMatchPercent, required this.words, required this.disclaimer});
+
+  factory RecitationResult.fromJson(Map<String, dynamic> json) {
+    final status = json['status'] as String;
+    final verse = RecitationVerse.fromJson(json['verse'] as Map<String, dynamic>);
+    final transcript = json['transcript'] as String;
+    final score = json['word_match_percent'] as int?;
+    final words = (json['words'] as List<dynamic>)
+        .map((item) => RecitationWord.fromJson(item as Map<String, dynamic>)).toList();
+    final disclaimer = json['disclaimer'] as String;
+    if (disclaimer.trim().isEmpty || transcript.length > 4000 || words.length > 600 ||
+        !const {'analyzed', 'no_transcript'}.contains(status) ||
+        (status == 'analyzed' && (score == null || score < 0 || score > 100 ||
+          words.isEmpty || transcript.trim().isEmpty)) ||
+        (status == 'no_transcript' && (score != null || words.isNotEmpty))) {
+      throw const FormatException('Invalid recitation result');
+    }
+    return RecitationResult(verse: verse, transcript: transcript,
+      wordMatchPercent: score, words: List.unmodifiable(words), disclaimer: disclaimer);
+  }
+  final RecitationVerse verse;
+  final String transcript, disclaimer;
+  final int? wordMatchPercent;
+  final List<RecitationWord> words;
+}
+
+abstract interface class RecitationApi {
+  Future<RecitationVerse> getVerse(String token, int surah, int ayah);
+  Future<RecitationResult> analyze(String token, RecitationVerse verse,
+    Uint8List wavBytes, {required bool consent});
+}
+
+class DjangoRecitationApi implements RecitationApi {
+  const DjangoRecitationApi({this.baseUrl, this.transport = JsonApiClient.ioTransport,
+    this.byteTransport = _audioTransport});
+  final String? baseUrl;
+  final AuthTransport transport;
+  final ByteTransport byteTransport;
+
+  static Future<AuthResponse> _audioTransport(
+    String method, Uri uri, Map<String, String> headers, List<int> bytes,
+  ) => JsonApiClient.ioBytesTransport(method, uri, headers, bytes,
+    timeout: const Duration(seconds: 60));
+
+  JsonApiClient get _client => JsonApiClient(baseUrl: baseUrl, transport: transport,
+    requestTimeout: const Duration(seconds: 65));
+
+  void _validateSelector(int surah, int ayah) {
+    if (surah < 1 || surah > 114 || ayah < 1 || ayah > 286) {
+      throw const AuthException('Enter a surah from 1–114 and an ayah from 1–286.');
+    }
+  }
+
+  T _parse<T>(T Function() parse) {
+    try {
+      return parse();
+    } on FormatException {
+      throw const AuthException('The server returned an invalid recitation response.');
+    } on TypeError {
+      throw const AuthException('The server returned an invalid recitation response.');
+    }
+  }
+
+  @override
+  Future<RecitationVerse> getVerse(String token, int surah, int ayah) async {
+    _validateSelector(surah, ayah);
+    final data = await _client.request('GET', '../recitation/verse/?surah=$surah&ayah=$ayah',
+      expectedStatus: 200, token: token);
+    return _parse(() {
+      final verse = RecitationVerse.fromJson(data);
+      if (verse.surah != surah || verse.ayah != ayah) {
+        throw const FormatException('Unexpected verse');
+      }
+      return verse;
+    });
+  }
+
+  @override
+  Future<RecitationResult> analyze(String token, RecitationVerse verse,
+      Uint8List wavBytes, {required bool consent}) async {
+    _validateSelector(verse.surah, verse.ayah);
+    if (!consent) {
+      throw const AuthException('Consent is required before uploading your recording.');
+    }
+    if (wavBytes.length <= 44 || wavBytes.length > maxRecitationBytes) {
+      throw const AuthException('Choose a non-empty WAV recording up to 6 MiB.');
+    }
+    final random = Random.secure();
+    final suffix = List.generate(24, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+    final boundary = 'quranconnect-$suffix';
+    final body = BytesBuilder(copy: false);
+    void append(String value) => body.add(utf8.encode(value));
+    final fields = {'surah': verse.surah.toString(), 'ayah': verse.ayah.toString(), 'consent': 'true'};
+    for (final field in fields.entries) {
+      append('--$boundary\r\nContent-Disposition: form-data; name="${field.key}"\r\n\r\n${field.value}\r\n');
+    }
+    append('--$boundary\r\nContent-Disposition: form-data; name="audio_file"; filename="recitation.wav"\r\n'
+      'Content-Type: audio/wav\r\n\r\n');
+    body.add(wavBytes);
+    append('\r\n--$boundary--\r\n');
+    final data = await _client.requestMultipart('../recitation/analyze/', token: token,
+      boundary: boundary, bytes: body.takeBytes(), byteTransport: byteTransport, expectedStatus: 200);
+    return _parse(() {
+      final result = RecitationResult.fromJson(data);
+      if (result.verse.surah != verse.surah || result.verse.ayah != verse.ayah ||
+          result.verse.arabic != verse.arabic) {
+        throw const FormatException('Unexpected result verse');
+      }
+      return result;
+    });
+  }
+}

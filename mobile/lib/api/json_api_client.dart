@@ -152,6 +152,7 @@ class JsonApiClient {
     required String boundary,
     required List<int> bytes,
     required ByteTransport byteTransport,
+    int expectedStatus = 201,
   }) {
     final uri = _endpoint(endpoint);
     return _send(
@@ -160,7 +161,7 @@ class JsonApiClient {
         'Authorization': 'Token $token',
         'Content-Type': 'multipart/form-data; boundary=$boundary',
       }, bytes),
-      201,
+      expectedStatus,
     );
   }
 
@@ -278,6 +279,10 @@ class JsonApiClient {
             'request_id': 'Deposit request',
             'rating': 'Rating',
             'comment': 'Review',
+            'surah': 'Surah',
+            'ayah': 'Ayah',
+            'consent': 'Consent',
+            'audio_file': 'Recording',
           };
           for (final entry in labels.entries) {
             final value = body[entry.key];
