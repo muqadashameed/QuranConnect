@@ -33,6 +33,38 @@ class TutorServiceTests(TestCase):
         self.assertEqual(HADITH["label"], "Sahih al-Bukhari, Hadith 1")
         self.assertEqual(HADITH["grade"], "Sahih")
 
+    def test_legacy_quran_ayah_strings_are_normalized(self):
+        # IDs and field types observed in the original local index.
+        for surah, ayah in ((23, 111), (20, 135), (41, 35), (18, 69), (22, 35)):
+            with self.subTest(surah=surah, ayah=ayah):
+                record_id = f"{surah}:{ayah}"
+                result = _reference(record_id, "Fixture translation", {
+                    "source": "Quran", "surah_number": surah, "ayah_number": str(ayah),
+                    "arabic_text": "Fixture Arabic",
+                })
+                self.assertIsNotNone(result)
+                self.assertEqual(result["id"], f"quran:{record_id}")
+                self.assertEqual(result["label"], f"Quran {record_id}")
+                self.assertEqual(result["ayah_number"], ayah)
+                self.assertIs(type(result["ayah_number"]), int)
+
+    def test_legacy_quran_rejects_malformed_ayah_values(self):
+        for ayah in ("", "0", "01", "+1", " 1", "1 ", "1.0", "١", "287",
+                     "123456789012345", True, 1.0, None):
+            with self.subTest(ayah=ayah):
+                result = _reference("2:1", "Fixture", {
+                    "source": "Quran", "surah_number": 2, "ayah_number": ayah,
+                })
+                self.assertIsNone(result)
+
+    def test_legacy_quran_metadata_cannot_override_record_identifier(self):
+        self.assertIsNone(_reference("23:112", "Fixture", {
+            "source": "Quran", "surah_number": 23, "ayah_number": "111",
+        }))
+        self.assertIsNone(_reference("24:111", "Fixture", {
+            "source": "Quran", "surah_number": 23, "ayah_number": "111",
+        }))
+
     def test_rejects_inconsistent_quran_metadata(self):
         meta = {"source": "Quran", "surah_number": 2, "ayah_number": 153}
         self.assertIsNone(_reference("2:154", "Fixture", meta))

@@ -39,6 +39,10 @@ def _reference(record_id, document, meta):
         return None
     if meta.get("source") == "Quran":
         surah, ayah = meta.get("surah_number"), meta.get("ayah_number")
+        # The original ingestion stored ayah_number as a decimal string.
+        # Normalize only canonical positive integers, then verify the record ID.
+        if isinstance(ayah, str) and re.fullmatch(r"[1-9][0-9]{0,2}", ayah):
+            ayah = int(ayah)
         if (
             type(surah) is not int or type(ayah) is not int
             or not 1 <= surah <= 114 or not 1 <= ayah <= 286

@@ -57,7 +57,11 @@ python -m pip show tokenizers
 python -m pip check
 ```
 
-The existing knowledge index does not need rebuilding. Before setting
+The existing knowledge index does not need rebuilding. Older records may
+store Quran Ayah numbers as strings (for example, `"111"` on record
+`23:111`). The adapter normalizes canonical decimal strings to integers
+and still requires the source metadata and record ID to match. No index
+records are rewritten. Before setting
 the provider key, test retrieval from the copied index:
 
 ```bash
