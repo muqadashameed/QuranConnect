@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../auth/auth_api.dart';
 import '../learning/learning_api.dart';
 import '../messaging/messaging_api.dart';
+import '../reviews/review_api.dart';
+import 'reviews.dart';
 import 'messaging.dart';
 import 'lesson_completion.dart';
 import '../theme.dart';
@@ -26,6 +28,7 @@ class AccountScreen extends StatefulWidget {
     this.verificationApi = const DjangoVerificationApi(),
     this.walletApi = const DjangoWalletApi(),
     this.messagingApi = const DjangoMessagingApi(),
+    this.reviewApi = const DjangoReviewApi(),
   });
 
   final AuthApi api;
@@ -35,6 +38,7 @@ class AccountScreen extends StatefulWidget {
   final VerificationApi verificationApi;
   final WalletApi walletApi;
   final MessagingApi messagingApi;
+  final ReviewApi reviewApi;
 
   @override
   State<AccountScreen> createState() => _AccountScreenState();
@@ -174,11 +178,28 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
     setState(() => _unreadMessages = count);
   }
 
+  Future<void> _openReview(int requestId) async {
+    if (_leaving) return;
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => LessonReviewScreen(
+      api: widget.reviewApi, token: widget.session.token, requestId: requestId,
+      scholar: _account.role == 'tutor', onUnauthorized: _leave,
+    )));
+    if (mounted && !_leaving) await _refreshNotifications();
+  }
+
+  Future<void> _openReceivedReviews() async {
+    if (_leaving || _account.role != 'tutor') return;
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => ReceivedReviewsScreen(
+      api: widget.reviewApi, token: widget.session.token, onUnauthorized: _leave,
+    )));
+  }
+
   Future<void> _openCompletion(int requestId) async {
     if (_leaving) return;
     await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => LessonCompletionScreen(
       api: widget.learningApi, token: widget.session.token, requestId: requestId,
       scholar: _account.role == 'tutor', onUnauthorized: _leave,
+      onReview: _openReview,
     )));
     if (mounted && !_leaving) await _refreshNotifications();
   }
@@ -225,6 +246,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
         onVerification: _account.role == 'tutor' ? _openVerification : null,
         onConversation: _openConversation,
         onCompletion: _openCompletion,
+        onReview: _openReview,
       )),
     );
     if (mounted) await _refreshNotifications();
@@ -292,6 +314,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
         token: widget.session.token,
         scholar: true,
         onUnauthorized: _leave,
+        onReview: _openReview,
       )),
     );
   }
@@ -324,6 +347,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
         scholar: scholar,
         requiresVerification: _account.requiresVerification,
         onUnauthorized: _leave,
+        onReview: _openReview,
       ),
       2 => ConversationInbox(
         api: widget.messagingApi, token: widget.session.token,
@@ -339,6 +363,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
               openProfile: () => _selectTab(3),
               openVerification: _openVerification,
               openWallet: _openWallet,
+              openReviews: _openReceivedReviews,
               openModule: _openModule,
             )
           : StudentDashboard(

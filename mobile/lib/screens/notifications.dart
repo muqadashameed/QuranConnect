@@ -14,6 +14,7 @@ class NotificationsScreen extends StatefulWidget {
     this.onVerification,
     this.onConversation,
     this.onCompletion,
+    this.onReview,
   });
 
   final LearningApi api;
@@ -22,6 +23,7 @@ class NotificationsScreen extends StatefulWidget {
   final Future<void> Function()? onVerification;
   final Future<void> Function(int)? onConversation;
   final Future<void> Function(int)? onCompletion;
+  final Future<void> Function(int)? onReview;
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -103,6 +105,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             scholar: false,
             request: request,
             onUnauthorized: widget.onUnauthorized,
+            onReview: widget.onReview,
           )),
         );
       } else if (item.type == 'verification') {
@@ -111,6 +114,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         await widget.onConversation?.call(item.conversationId!);
       } else if (item.type == 'completion' && requestId != null) {
         await widget.onCompletion?.call(requestId);
+      } else if (item.type == 'review' && requestId != null) {
+        await widget.onReview?.call(requestId);
       }
     } on AuthException catch (error) {
       _handleError(error);
@@ -118,7 +123,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       if (mounted) {
         setState(() => _openingId = null);
         if (_error == null && ((item.type == 'message' && item.conversationId != null) ||
-            (item.type == 'completion' && item.requestId != null))) {
+            (item.type == 'completion' && item.requestId != null) ||
+            (item.type == 'review' && item.requestId != null))) {
           await _load(1);
         }
       }
@@ -229,7 +235,8 @@ class _NotificationCard extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(item.type == 'proposal' ? Icons.assignment_outlined : Icons.notifications_none,
+              Icon(item.type == 'proposal' ? Icons.assignment_outlined :
+                item.type == 'review' ? Icons.star_outline : Icons.notifications_none,
                 color: quranBlue, size: 26),
               const SizedBox(width: 12),
               Expanded(
@@ -257,6 +264,9 @@ class _NotificationCard extends StatelessWidget {
                     ] else if (item.type == 'completion' && item.requestId != null) ...[
                       const SizedBox(height: 8),
                       const Text('View lesson status', style: TextStyle(color: quranBlue, fontWeight: FontWeight.w700)),
+                    ] else if (item.type == 'review' && item.requestId != null) ...[
+                      const SizedBox(height: 8),
+                      const Text('View student review', style: TextStyle(color: quranBlue, fontWeight: FontWeight.w700)),
                     ] else if (!item.isRead) ...[
                       const SizedBox(height: 8),
                       const Text('Mark as read', style: TextStyle(color: quranBlue)),

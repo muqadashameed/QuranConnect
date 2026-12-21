@@ -16,6 +16,7 @@ class ProposalsScreen extends StatefulWidget {
     required this.onUnauthorized,
     this.request,
     this.requiresVerification = false,
+    this.onReview,
   }) : assert(scholar || request != null);
 
   final LearningApi api;
@@ -24,6 +25,7 @@ class ProposalsScreen extends StatefulWidget {
   final LearningRequest? request;
   final bool requiresVerification;
   final VoidCallback onUnauthorized;
+  final Future<void> Function(int)? onReview;
 
   @override
   State<ProposalsScreen> createState() => _ProposalsScreenState();
@@ -119,6 +121,7 @@ class _ProposalsScreenState extends State<ProposalsScreen> {
     await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => LessonCompletionScreen(
       api: widget.api, token: widget.token, requestId: proposal.jobId,
       scholar: widget.scholar, onUnauthorized: widget.onUnauthorized,
+      onReview: widget.onReview,
     )));
     if (!mounted) return;
     // The acceptance receipt describes the earlier reservation, not the

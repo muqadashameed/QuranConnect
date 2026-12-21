@@ -95,6 +95,7 @@ class ScholarDashboard extends StatelessWidget {
     required this.openProfile,
     required this.openVerification,
     required this.openWallet,
+    this.openReviews,
     required this.openModule,
   });
 
@@ -104,6 +105,7 @@ class ScholarDashboard extends StatelessWidget {
   final VoidCallback openProfile;
   final VoidCallback openVerification;
   final VoidCallback openWallet;
+  final VoidCallback? openReviews;
   final OpenModule openModule;
 
   @override
@@ -165,6 +167,16 @@ class ScholarDashboard extends StatelessWidget {
           description: 'Review earnings and teaching transactions.',
           onTap: openWallet,
         ),
+        if (openReviews != null) ...[
+          const SizedBox(height: 10),
+          _FeatureTile(
+            tileKey: 'scholar-reviews',
+            icon: Icons.star_outline,
+            title: 'Ratings and reviews',
+            description: 'Read feedback from completed lessons.',
+            onTap: openReviews!,
+          ),
+        ],
       ],
     );
   }

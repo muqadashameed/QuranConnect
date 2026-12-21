@@ -15,6 +15,7 @@ class LearningRequestsScreen extends StatefulWidget {
     required this.scholar,
     required this.requiresVerification,
     required this.onUnauthorized,
+    this.onReview,
   });
 
   final LearningApi api;
@@ -22,6 +23,7 @@ class LearningRequestsScreen extends StatefulWidget {
   final bool scholar;
   final bool requiresVerification;
   final VoidCallback onUnauthorized;
+  final Future<void> Function(int)? onReview;
 
   @override
   State<LearningRequestsScreen> createState() => _LearningRequestsScreenState();
@@ -93,6 +95,7 @@ class _LearningRequestsScreenState extends State<LearningRequestsScreen> {
         scholar: widget.scholar,
         requiresVerification: widget.requiresVerification,
         onUnauthorized: widget.onUnauthorized,
+        onReview: widget.onReview,
       )),
     );
     if (mounted) await _load(1);
@@ -311,6 +314,7 @@ class LearningRequestDetailScreen extends StatefulWidget {
     required this.scholar,
     required this.requiresVerification,
     required this.onUnauthorized,
+    this.onReview,
   });
 
   final LearningApi api;
@@ -319,6 +323,7 @@ class LearningRequestDetailScreen extends StatefulWidget {
   final bool scholar;
   final bool requiresVerification;
   final VoidCallback onUnauthorized;
+  final Future<void> Function(int)? onReview;
 
   @override
   State<LearningRequestDetailScreen> createState() => _LearningRequestDetailScreenState();
@@ -406,6 +411,7 @@ class _LearningRequestDetailScreenState extends State<LearningRequestDetailScree
     await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => LessonCompletionScreen(
       api: widget.api, token: widget.token, requestId: requestId,
       scholar: widget.scholar, onUnauthorized: widget.onUnauthorized,
+      onReview: widget.onReview,
     )));
     if (mounted) await _load();
   }
@@ -419,6 +425,7 @@ class _LearningRequestDetailScreenState extends State<LearningRequestDetailScree
         request: request,
         requiresVerification: widget.requiresVerification,
         onUnauthorized: widget.onUnauthorized,
+        onReview: widget.onReview,
       )),
     );
     if (mounted) await _load();

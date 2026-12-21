@@ -11,6 +11,7 @@ import 'package:quranconnect/wallet/wallet_api.dart';
 import 'package:quranconnect/learning/learning_api.dart';
 import 'fakes/fake_messaging_api.dart';
 import 'fakes/fake_completion_api.dart';
+import 'fakes/fake_review_api.dart';
 
 class _FakeLearningApi implements LearningApi {
   final List<LearningRequest> requests = [];
@@ -346,6 +347,72 @@ Future<void> _showAwardScreen(
 }
 
 void main() {
+  testWidgets('Completed student lesson opens the authenticated review form', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final learning = _awardFixture();
+    await learning.awardProposal('seed', 7, 101);
+    await learning.completeLesson('seed', 7);
+    final reviews = FakeReviewApi();
+    await tester.pumpWidget(QuranConnectApp(
+      api: _FakeAuthApi(), learningApi: learning, messagingApi: FakeMessagingApi(),
+      reviewApi: reviews,
+    ));
+    await _enterSignIn(tester);
+    await _tapVisible(tester, 'nav-requests');
+    await _tapVisible(tester, 'learning-request-7');
+    await _tapVisible(tester, 'request-completion');
+    await _tapVisible(tester, 'completion-review');
+    expect(find.text('Rate your scholar'), findsOneWidget);
+    expect(find.byKey(const Key('review-star-5')), findsOneWidget);
+    expect(reviews.lastRequestId, 7);
+    expect(reviews.getCalls, 1);
+  });
+
+  testWidgets('Scholar dashboard opens received reviews with real student feedback', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final reviews = FakeReviewApi(scholar: true, saved: reviewFixture());
+    await tester.pumpWidget(QuranConnectApp(
+      api: _FakeAuthApi(currentAccount: _approvedScholar),
+      learningApi: _FakeLearningApi(), messagingApi: FakeMessagingApi(), reviewApi: reviews,
+    ));
+    await _enterSignIn(tester);
+    await tester.scrollUntilVisible(find.byKey(const Key('scholar-reviews')), 250,
+      scrollable: find.byType(Scrollable).first);
+    await _tapVisible(tester, 'scholar-reviews');
+    expect(find.text('Ratings and reviews'), findsOneWidget);
+    expect(find.text('Test Learner'), findsOneWidget);
+    expect(find.text('Learn Tajweed'), findsOneWidget);
+    expect(reviews.requestedPages, [1]);
+  });
+
+  testWidgets('Scholar review notification opens receipt and clears unread marker', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final learning = _FakeLearningApi()..notifications.add(LearningNotification(
+      id: 91, type: 'review', title: 'New scholar review',
+      body: 'You received a 5-star review for Learn Tajweed.', isRead: false,
+      createdAt: DateTime.utc(2026, 12, 21), requestId: 7,
+    ));
+    final reviews = FakeReviewApi(scholar: true, saved: reviewFixture());
+    await tester.pumpWidget(QuranConnectApp(
+      api: _FakeAuthApi(currentAccount: _approvedScholar),
+      learningApi: learning, messagingApi: FakeMessagingApi(), reviewApi: reviews,
+    ));
+    await _enterSignIn(tester);
+    await _tapVisible(tester, 'notifications-button');
+    await _tapVisible(tester, 'notification-91');
+    expect(find.text('Student review'), findsOneWidget);
+    expect(find.text('Helpful lesson'), findsOneWidget);
+    expect(reviews.lastRequestId, 7);
+    expect(learning.lastReadNotification, 91);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('notification-unread-91')), findsNothing);
+    expect(find.text('0 unread'), findsOneWidget);
+  });
+
   testWidgets('Student can complete an awarded request and see closed status on return', (tester) async {
     await tester.binding.setSurfaceSize(const Size(430, 932));
     addTearDown(() => tester.binding.setSurfaceSize(null));

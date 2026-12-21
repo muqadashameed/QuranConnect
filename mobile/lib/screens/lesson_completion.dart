@@ -12,6 +12,7 @@ class LessonCompletionScreen extends StatefulWidget {
     required this.requestId,
     required this.scholar,
     required this.onUnauthorized,
+    this.onReview,
   });
 
   final LessonCompletionApi api;
@@ -19,6 +20,7 @@ class LessonCompletionScreen extends StatefulWidget {
   final int requestId;
   final bool scholar;
   final VoidCallback onUnauthorized;
+  final Future<void> Function(int)? onReview;
 
   @override
   State<LessonCompletionScreen> createState() => _LessonCompletionScreenState();
@@ -289,6 +291,16 @@ class _LessonCompletionScreenState extends State<LessonCompletionScreen> {
                         onPressed: _mayConfirm ? _confirm : null,
                         icon: const Icon(Icons.check_circle_outline),
                         label: const Text('Confirm lesson completion'),
+                      ),
+                    ],
+                    if (status.isCompleted && widget.onReview != null) ...[
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        key: const Key('completion-review'),
+                        onPressed: _loading || _submitting || !_fresh
+                            ? null : () => widget.onReview!(widget.requestId),
+                        icon: const Icon(Icons.star_outline),
+                        label: Text(widget.scholar ? 'View lesson review' : 'Rate or view review'),
                       ),
                     ],
                     const SizedBox(height: 18),
