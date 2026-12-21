@@ -116,7 +116,7 @@ class JsonApiClient {
     String endpoint, {
     required int expectedStatus,
     Set<int> additionalExpectedStatuses = const {},
-    Map<String, String>? data,
+    Map<String, Object?>? data,
     String? token,
   }) async {
     final uri = _endpoint(endpoint);
@@ -200,7 +200,7 @@ class JsonApiClient {
           'completion_conflict', 'not_awarded', 'escrow_inconsistent', 'award_inconsistent',
           'reservation_inconsistent', 'completion_inconsistent', 'escrow_frozen',
           'escrow_refunded', 'escrow_released', 'wallet_limit', 'already_completed',
-          'simulation_disabled', 'student_confirmation_required',
+          'simulation_disabled', 'student_confirmation_required', 'lesson_not_completed', 'already_reviewed',
         }.contains(code)) {
           return code;
         }
@@ -266,6 +266,8 @@ class JsonApiClient {
             'cnic_image': 'Identity image',
             'amount': 'Amount',
             'request_id': 'Deposit request',
+            'rating': 'Rating',
+            'comment': 'Review',
           };
           for (final entry in labels.entries) {
             final value = body[entry.key];
