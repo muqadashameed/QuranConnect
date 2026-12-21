@@ -251,3 +251,35 @@ lesson and in-app review alerts. Public scholar discovery, review moderation
 and push notifications are separate milestones. Ratings do not alter wallets.
 
 Run `flutter analyze` and `flutter test` before the emulator walkthrough.
+
+
+## Testing scholar discovery and recommendations
+
+Use the [mobile scholar discovery backend](../backend/MOBILE_SCHOLAR_DISCOVERY.md).
+No new Flutter packages or database migrations are required.
+
+1. Sign in as a student and open **Home > Find scholars**. The directory shows
+   only approved, active scholars with professional profile details and
+   genuine completed-lesson rating summaries.
+2. Search for a scholar's name and use **Filters** to narrow by subject,
+   qualification, gender or minimum rating. Select **Clear** to reset
+   the current search and additional filters. Use **Load more scholars**
+   when another page is available.
+3. Open a scholar card. The profile is fetched again from the server and
+   displays the real subject text, education, experience and average rating.
+   Unrated scholars display **No reviews yet**.
+4. Select **Match a learning request** from the general directory (or open
+   **Requests** directly), then open one of your own Open requests and
+   select **Find matching scholars**. The recommendation list displays
+   the request title, matching subject and gender preference returned
+   by the server. Clearing additional filters never removes the request scope.
+5. Try a request with no matching approved scholars and confirm the
+   appropriate empty state. A scholar whose approval has been revoked
+   can no longer be opened. Only open, owned requests can be used
+   for recommendations.
+
+The directory exposes aggregate ratings, not private review comments,
+student identities, document uploads or staff notes. Recommendations use
+listed subjects and request preferences, not a suitability prediction or
+availability guarantee. Students continue to post learning requests and
+accept incoming proposals through the existing marketplace workflow.
