@@ -222,3 +222,32 @@ again. After signing in as the scholar, refresh Wallet and Notifications to
 check both alerts and the project-named transaction. Both alerts link to the
 same lesson receipt but have independent unread status. All amounts remain
 simulated; these are in-app notifications, not device push notifications.
+
+
+## Testing scholar ratings and reviews
+
+Use the migrated mobile review backend and disposable student and scholar accounts.
+No extra Flutter dependencies are required.
+
+1. As the student, open a completed learning request and choose **View lesson
+   completion > Rate or view review**. The same review action appears on the
+   completed lesson receipt opened from proposals or the linked conversation.
+2. Choose one to five stars and optionally enter a review of up to 1,000 characters.
+   Cancel the confirmation once and verify the review was not submitted.
+3. Submit the review and check the saved rating, text, project title and scholar
+   rating summary. Refresh the screen: the saved review is read-only.
+4. Sign in as the selected scholar and use the notification bell to open
+   **New scholar review**. Verify the project title, student name, rating and
+   comment. The notification is marked read independently of other alerts.
+5. Open **Home > Ratings and reviews** to view received feedback, the
+   server-calculated average and total count. The list is paginated; the
+   summary covers all eligible reviews rather than just the loaded page.
+6. A scholar without reviews sees **No reviews yet**, not a fabricated default
+   rating. Incomplete lessons and other roles cannot submit reviews.
+   A failed write is reconciled against the server before another attempt.
+
+This milestone supports one permanent student review per eligible completed
+lesson and in-app review alerts. Public scholar discovery, review moderation
+and push notifications are separate milestones. Ratings do not alter wallets.
+
+Run `flutter analyze` and `flutter test` before the emulator walkthrough.
