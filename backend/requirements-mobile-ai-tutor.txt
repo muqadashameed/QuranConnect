@@ -2,3 +2,6 @@
 # Install in addition to requirements-mobile-dev.txt.
 chromadb==1.5.5
 groq==1.1.1
+# Chroma's ONNX MiniLM embedder uses the pre-1.0 Tokenizer API.
+# Match the original web tutor's known dependency version.
+tokenizers==0.19.1

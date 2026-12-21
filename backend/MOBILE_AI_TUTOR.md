@@ -46,6 +46,24 @@ Install only when ready to test actual tutor answers:
 python -m pip install -r requirements-mobile-ai-tutor.txt
 ```
 
+The optional requirements pin `tokenizers==0.19.1` to match the original
+web tutor. ChromaDB 1.5.5's default ONNX embedding function calls
+`Tokenizer.enable_truncation`, which is missing in the installed
+tokenizers 1.0.0 API. If that error appears, re-run the installation above
+and verify the version with:
+
+```bash
+python -m pip show tokenizers
+python -m pip check
+```
+
+The existing knowledge index does not need rebuilding. Before setting
+the provider key, test retrieval from the copied index:
+
+```bash
+python manage.py shell --settings=config.mobile_dev_settings -c "from apps.mobile_api.ai_tutor_service import retrieve_sources; print([r['label'] for r in retrieve_sources('What does the Quran teach about patience?')])"
+```
+
 Use an existing, populated, trusted `islamic_knowledge` ChromaDB index
 with the original web tutor's schema and default embedding configuration.
 The default path is `backend/apps/ai_tutor/chroma_db`; this directory is
