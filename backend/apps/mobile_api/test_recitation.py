@@ -76,6 +76,39 @@ class RecitationEndpointTests(APITestCase):
         self.assertEqual(response.status_code, 400)
         analyze.assert_not_called()
 
+    @patch(f"{SERVICE}._decode_compressed", return_value=wav_fixture())
+    @patch(f"{SERVICE}.transcribe", return_value="كتاب علم")
+    @patch(f"{SERVICE}.get_verse", return_value=VERSE)
+    def test_compressed_uploads_are_converted_before_provider(self, lookup, transcribe, decode):
+        for extension, content_type in (("mp3", "audio/mpeg"), ("m4a", "audio/mp4")):
+            with self.subTest(extension=extension):
+                response = self.upload(audio_file=SimpleUploadedFile(
+                    f"original.{extension}", b"encoded-audio", content_type,
+                ))
+                self.assertEqual(response.status_code, 200)
+                decode.assert_called_with(b"encoded-audio", extension)
+                transcribe.assert_called_with(wav_fixture())
+        self.assertEqual(decode.call_count, 2)
+
+    @patch(f"{SERVICE}._decode_compressed")
+    @patch(f"{VIEW}.analyze_recitation")
+    def test_compressed_audio_cannot_be_decoded_without_consent(self, analyze, decode):
+        response = self.upload(consent="false", audio_file=SimpleUploadedFile(
+            "original.m4a", b"encoded-audio", "audio/mp4",
+        ))
+        self.assertEqual(response.status_code, 400)
+        decode.assert_not_called()
+        analyze.assert_not_called()
+
+    @patch(f"{SERVICE}._decode_compressed", side_effect=RecitationUnavailable)
+    @patch(f"{VIEW}.analyze_recitation")
+    def test_decoder_unavailable_does_not_reach_provider(self, analyze, decode):
+        response = self.upload(audio_file=SimpleUploadedFile(
+            "original.mp3", b"encoded-audio", "audio/mpeg",
+        ))
+        self.assertEqual(response.status_code, 503)
+        analyze.assert_not_called()
+
     @patch(f"{SERVICE}.transcribe", return_value="كتاب علم")
     @patch(f"{SERVICE}.get_verse", return_value=VERSE)
     def test_upload_returns_real_word_alignment(self, lookup, transcribe):

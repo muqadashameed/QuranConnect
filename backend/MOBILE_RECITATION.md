@@ -11,6 +11,11 @@ GROQ_API_KEY used by the AI tutor. The optional dependencies are already listed
 in requirements-mobile-ai-tutor.txt. The optional MOBILE_RECITATION_MODEL defaults
 to whisper-large-v3. MOBILE_AI_TUTOR_CHROMA_PATH selects the existing index.
 
+MP3 and M4A import also require the FFmpeg executable on the Django server.
+On macOS with Homebrew, install it once with `brew install ffmpeg`, then check
+`ffmpeg -version` in the same terminal used to start Django. WAV recording and
+upload work without FFmpeg. There are no new Python packages or migrations.
+
 Run:
 
     python manage.py check --settings=config.mobile_dev_settings
@@ -24,8 +29,9 @@ Both routes require the existing mobile token authentication.
 - GET /api/v1/recitation/verse/?surah=2&ayah=1: returns the exact selected
   verse as surah, ayah, reference, arabic and excerpt (from the index).
 - POST /api/v1/recitation/analyze/: multipart fields surah (integer), ayah
-  (integer), consent (true), and audio_file (mono 16-bit PCM WAV at 8–48 kHz,
-  1–60 seconds, up to 6 MiB). This endpoint is limited to five requests per
+  (integer), consent (true), and audio_file (WAV, MP3 or M4A, 1–60 seconds of
+  decoded audio, up to 6 MiB). Standard WAV must be mono 16-bit PCM at 8–48 kHz.
+  MP3 and M4A files are decoded to mono 16-bit PCM at 16 kHz server-side. This endpoint is limited to five requests per
   minute per authenticated user. Consent is required for each request.
 
 Successful analysis returns status (analyzed or no_transcript), verse, transcript,
@@ -35,7 +41,7 @@ extra words have a null value on the absent side. No Arabic transcript produces
 no score, not an invented assessment.
 
 Errors: 400 invalid fields or recording; 401 authentication required; 404 verse
-absent from the index; 429 rate limit; 503 index/provider temporarily unavailable.
+absent from the index; 429 rate limit; 503 index/provider/decoder temporarily unavailable.
 Do not retry an upload automatically; let the learner decide.
 
 ## Scope and privacy
@@ -54,7 +60,12 @@ Groq for transcription and obtain the learner's consent. The API reconstructs
 PCM WAV without file metadata or the original filename; it does not send the
 selected verse or account details to the transcription provider. The backend
 does not save the recording or result in a database or persistent media folder.
-Django may temporarily spool an uploaded file during the request. Provider-side
+Django may temporarily spool an uploaded file during the request. Compressed
+imports use a private temporary directory and a restricted FFmpeg invocation
+with explicit demuxers, local-only protocols, external MOV references disabled,
+a 15-second timeout, and a bounded PCM output. Original filename and metadata
+are not sent to Groq. A fresh consent is required for a retry. Keep FFmpeg
+updated and isolate resource-limited decoding before production deployment. Provider-side
 retention is governed by the provider's policy and account configuration; do not
 promise zero retention. Production requires HTTPS, ingress body-size limits,
 privacy/consent review, and stronger shared rate limiting. These are local

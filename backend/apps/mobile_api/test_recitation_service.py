@@ -1,14 +1,18 @@
 import io
 import os
 import sys
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
 import wave
 from types import SimpleNamespace
-from unittest import TestCase
+from unittest import TestCase, skipUnless
 from unittest.mock import Mock, patch
 
 from .recitation_service import (
     InvalidRecording, RecitationUnavailable, VerseNotFound, analyze_recitation,
-    compare_words, get_verse, prepare_wav, transcribe,
+    compare_words, get_verse, prepare_audio, prepare_wav, transcribe,
 )
 
 SERVICE = "apps.mobile_api.recitation_service"
@@ -52,6 +56,79 @@ class RecordingTests(TestCase):
     def test_accepts_maximum_duration(self):
         raw = wav_fixture(seconds=60, rate=48000)
         self.assertEqual(prepare_wav(io.BytesIO(raw)), raw)
+
+
+def named_audio(name, raw):
+    audio = io.BytesIO(raw)
+    audio.name = name
+    return audio
+
+
+class CompressedRecordingTests(TestCase):
+    @patch(f"{SERVICE}.shutil.which", return_value=None)
+    def test_missing_decoder_is_unavailable(self, which):
+        with self.assertRaises(RecitationUnavailable):
+            prepare_audio(named_audio("test.m4a", b"audio"))
+
+    @patch(f"{SERVICE}._decode_compressed")
+    def test_extension_and_size_are_checked_before_decoder(self, decode):
+        for name, raw in (
+            ("recording.ogg", b"audio"), ("empty.mp3", b""),
+            ("large.m4a", b"x" * (6 * 1024 * 1024 + 1)),
+        ):
+            with self.subTest(name=name), self.assertRaises(InvalidRecording):
+                prepare_audio(named_audio(name, raw))
+        decode.assert_not_called()
+
+    @patch(f"{SERVICE}.shutil.which", return_value="/fake/ffmpeg")
+    @patch(f"{SERVICE}.subprocess.run", side_effect=subprocess.TimeoutExpired("ffmpeg", 15))
+    def test_decoder_timeout_is_handled(self, run, which):
+        with self.assertRaises(InvalidRecording):
+            prepare_audio(named_audio("test.mp3", b"audio"))
+
+    @skipUnless(shutil.which("ffmpeg"), "FFmpeg is not installed")
+    def test_real_mp3_and_m4a_are_decoded_to_clean_pcm(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for extension in ("mp3", "m4a"):
+                # Generated tone, no Quran text or personal recording.
+                path = Path(directory) / f"tone.{extension}"
+                subprocess.run(
+                    ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+                     "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+                     "-ac", "2", "-metadata", "artist=fixture-person", str(path)],
+                    check=True, timeout=15,
+                )
+                result = prepare_audio(named_audio(path.name.upper(), path.read_bytes()))
+                with self.subTest(extension=extension), wave.open(io.BytesIO(result), "rb") as wav:
+                    self.assertEqual(wav.getnchannels(), 1)
+                    self.assertEqual(wav.getsampwidth(), 2)
+                    self.assertEqual(wav.getframerate(), 16000)
+                    self.assertTrue(1 <= wav.getnframes() / 16000 <= 60)
+                    self.assertTrue(any(wav.readframes(wav.getnframes())))
+                    self.assertNotIn(b"fixture-person", result)
+
+    @skipUnless(shutil.which("ffmpeg"), "FFmpeg is not installed")
+    def test_malformed_compressed_audio_is_rejected(self):
+        for extension in ("mp3", "m4a"):
+            with self.subTest(extension=extension), self.assertRaises(InvalidRecording):
+                prepare_audio(named_audio(f"bad.{extension}", b"not audio"))
+
+    @skipUnless(shutil.which("ffmpeg"), "FFmpeg is not installed")
+    def test_short_silent_and_overlong_compressed_audio_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for label, source, duration in (
+                ("short", "sine=frequency=440", "0.3"),
+                ("silent", "anullsrc=r=16000:cl=mono", "2"),
+                ("overlong", "sine=frequency=440", "62"),
+            ):
+                path = Path(directory) / f"{label}.m4a"
+                subprocess.run(
+                    ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+                     "-f", "lavfi", "-i", source, "-t", duration, str(path)],
+                    check=True, timeout=15,
+                )
+                with self.subTest(label=label), self.assertRaises(InvalidRecording):
+                    prepare_audio(named_audio(path.name, path.read_bytes()))
 
 
 class WordMatchTests(TestCase):

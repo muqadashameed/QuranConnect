@@ -3,6 +3,9 @@
 import io
 import logging
 import os
+import shutil
+import subprocess
+import tempfile
 import unicodedata
 import wave
 from pathlib import Path
@@ -59,6 +62,75 @@ def prepare_wav(upload):
         return result.getvalue()
     except (wave.Error, EOFError, OSError, ValueError):
         raise InvalidRecording("The recording is not a valid PCM WAV file.") from None
+
+
+def _decode_compressed(raw, extension):
+    """Decode one local MP3/M4A stream; never pass user filenames or URLs."""
+    executable = shutil.which("ffmpeg")
+    if executable is None:
+        raise RecitationUnavailable("Install FFmpeg to import MP3 or M4A.")
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="qc-recitation-") as directory:
+            source = Path(directory) / f"recording.{extension}"
+            source.write_bytes(raw)
+            # Explicit input demuxer, local-only protocols, no external MOV
+            # tracks, bounded decoding time/output, and no provider secrets in
+            # the subprocess environment. A seekable file supports M4A with
+            # the moov atom at the end.
+            options = ["-f", "mp3"] if extension == "mp3" else [
+                "-f", "mov", "-enable_drefs", "0", "-use_absolute_path", "0",
+            ]
+            completed = subprocess.run(
+                [
+                    executable, "-hide_banner", "-loglevel", "error",
+                    "-nostdin", "-xerror", "-max_alloc", "67108864",
+                    "-threads", "1", "-protocol_whitelist", "file,pipe",
+                    *options, "-i", str(source), "-map", "0:a:0",
+                    "-vn", "-sn", "-dn", "-t", str(MAX_SECONDS + 1),
+                    "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
+                    "-fs", str((MAX_SECONDS + 1) * 16000 * 2),
+                    "-f", "s16le", "pipe:1",
+                ],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL, timeout=15, check=True,
+                env={"PATH": os.defpath, "LANG": "C"},
+            )
+    except subprocess.TimeoutExpired:
+        raise InvalidRecording("The recording took too long to decode.") from None
+    except subprocess.CalledProcessError:
+        raise InvalidRecording("The recording is not a readable MP3 or M4A file.") from None
+    except OSError:
+        raise RecitationUnavailable("Audio conversion is temporarily unavailable.") from None
+
+    pcm = completed.stdout
+    # Decode one extra second rather than truncating overlong recordings
+    # to a valid length. Never accept a partial sample.
+    rate = 16000
+    if len(pcm) % 2 or not rate * 2 <= len(pcm) <= MAX_SECONDS * rate * 2:
+        raise InvalidRecording("Record between 1 and 60 seconds.")
+    if not any(pcm):
+        raise InvalidRecording("The recording is silent.")
+    stream = io.BytesIO()
+    with wave.open(stream, "wb") as clean:
+        clean.setnchannels(1)
+        clean.setsampwidth(2)
+        clean.setframerate(rate)
+        clean.writeframes(pcm)
+    return stream.getvalue()
+
+
+def prepare_audio(upload):
+    """Accept only WAV, MP3 and M4A; return metadata-free PCM WAV."""
+    extension = Path(upload.name).suffix.lower()
+    if extension == ".wav":
+        return prepare_wav(upload)
+    if extension not in {".mp3", ".m4a"}:
+        raise InvalidRecording("Choose a WAV, MP3 or M4A recording.")
+    raw = upload.read(MAX_AUDIO_BYTES + 1)
+    if not raw or len(raw) > MAX_AUDIO_BYTES:
+        raise InvalidRecording("Choose a recording up to 6 MiB.")
+    return _decode_compressed(raw, extension[1:])
 
 
 def _collection():

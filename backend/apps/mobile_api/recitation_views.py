@@ -5,7 +5,7 @@ from rest_framework.throttling import UserRateThrottle
 from .recitation_serializers import RecitationSerializer, VerseSerializer
 from .recitation_service import (
     InvalidRecording, RecitationUnavailable, VerseNotFound,
-    analyze_recitation, get_verse, prepare_wav,
+    analyze_recitation, get_verse, prepare_audio,
 )
 from .views import PrivateAPIView
 
@@ -44,7 +44,7 @@ class AnalyzeRecitationView(PrivateAPIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         try:
-            wav_bytes = prepare_wav(data["audio_file"])
+            wav_bytes = prepare_audio(data["audio_file"])
             return Response(analyze_recitation(data["surah"], data["ayah"], wav_bytes))
         except InvalidRecording as exc:
             return Response({"audio_file": [str(exc)]}, status=400)
