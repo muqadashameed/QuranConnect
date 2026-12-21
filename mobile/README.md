@@ -283,3 +283,33 @@ student identities, document uploads or staff notes. Recommendations use
 listed subjects and request preferences, not a suitability prediction or
 availability guarantee. Students continue to post learning requests and
 accept incoming proposals through the existing marketplace workflow.
+
+
+## Testing AI Quran Tutor
+
+Use the [mobile AI Quran Tutor backend](../backend/MOBILE_AI_TUTOR.md).
+No additional Flutter packages or migrations are needed.
+
+1. Run `flutter analyze` and `flutter test`. Tests use synthetic answer
+   fixtures, not actual scripture or a live language model.
+2. For real answers, follow the backend guide to install its optional
+   AI packages, configure a populated knowledge index and set the Groq
+   key in the backend environment. The index is gitignored and is not
+   downloaded by Git. Start Django with mobile development settings.
+3. Open **Home > AI Quran tutor** as a student. Try the patience question
+   or type your own (3–500 characters). Check the loading and answer states.
+4. Expand each reference and check the original indexed excerpt and Arabic
+   where available. Test an off-topic question: insufficient evidence
+   should display the no-references state, not invented sources.
+5. Verify that the tutor shows an error and allows retry if the provider
+   or backend is unavailable. Sign-out and leaving the screen discard
+   the local conversation. The clear action resets the current chat.
+
+The initial tutor is an independent-question interface: only the current
+question is sent, earlier messages are displayed locally and are not sent
+as context. There is no persistent chat history. Questions go to the AI
+service; do not include private information. Source IDs are checked against
+retrieved backend records, but the accuracy of explanations and source
+metadata still requires review. This is educational guidance, not a fatwa.
+The app waits up to 60 seconds for tutor transport (65 seconds for the
+outer request), while other module timeouts stay unchanged.
