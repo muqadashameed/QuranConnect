@@ -390,15 +390,20 @@ void main() {
     expect(learning.completion.writeCalls, 0);
   });
 
-  testWidgets('Completion alert opens the receipt and is marked read', (tester) async {
+  testWidgets('Project completed and payment received alerts open the receipt independently', (tester) async {
     await tester.binding.setSurfaceSize(const Size(430, 932));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final learning = _FakeLearningApi();
     learning.completion.scholar = true;
     learning.completion.completed = true;
     learning.notifications.add(LearningNotification(
-      id: 82, type: 'completion', title: 'Lesson payment released',
+      id: 82, type: 'completion', title: 'Payment received',
       body: 'Your lesson payment has been released.', isRead: false,
+      createdAt: DateTime.utc(2026, 12, 20), requestId: 7,
+    ));
+    learning.notifications.add(LearningNotification(
+      id: 83, type: 'completion', title: 'Project completed',
+      body: 'Learn Tajweed is complete.', isRead: false,
       createdAt: DateTime.utc(2026, 12, 20), requestId: 7,
     ));
     await tester.pumpWidget(QuranConnectApp(
@@ -407,10 +412,19 @@ void main() {
     ));
     await _enterSignIn(tester);
     await _tapVisible(tester, 'notifications-button');
+    expect(find.text('Payment received'), findsOneWidget);
+    expect(find.text('Project completed'), findsOneWidget);
     await _tapVisible(tester, 'notification-82');
     expect(find.text('Lesson completed'), findsOneWidget);
     expect(find.text('Available earnings: USD 12.50'), findsOneWidget);
     expect(learning.lastReadNotification, 82);
+    expect(learning.notifications.last.isRead, isFalse);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await _tapVisible(tester, 'notification-83');
+    expect(find.text('Lesson completed'), findsOneWidget);
+    expect(learning.lastReadNotification, 83);
+    expect(learning.notifications.every((item) => item.isRead), isTrue);
     expect(learning.completion.writeCalls, 0);
   });
 

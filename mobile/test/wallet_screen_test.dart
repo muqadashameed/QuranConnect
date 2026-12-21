@@ -102,6 +102,22 @@ void main() {
     expect(find.byKey(const Key('wallet-deposit-submit')), findsNothing);
   });
 
+  testWidgets('Scholar history shows the project title and payment amount', (tester) async {
+    final api = _FakeWalletApi()
+      ..wallet = const WalletSummary(
+        availableBalance: '7.00', heldBalance: '0.00', canAddTestFunds: false,
+      )
+      ..entries.add(WalletEntry(
+        id: 1, type: 'credit', amount: '7.00',
+        note: 'Escrow released for Learn Tajweed',
+        createdAt: DateTime(2026, 12, 21),
+      ));
+    await _show(tester, api, scholar: true);
+    expect(find.text('Escrow released for Learn Tajweed'), findsOneWidget);
+    expect(find.text('+USD 7.00'), findsOneWidget);
+    expect(find.textContaining('request #'), findsNothing);
+  });
+
   testWidgets('Student does not see test funding when server disables it', (tester) async {
     final api = _FakeWalletApi()..wallet = const WalletSummary(
       availableBalance: '0.00', heldBalance: '0.00', canAddTestFunds: false,
