@@ -10,6 +10,7 @@ import 'package:quranconnect/screens/proposals.dart';
 import 'package:quranconnect/wallet/wallet_api.dart';
 import 'package:quranconnect/learning/learning_api.dart';
 import 'fakes/fake_messaging_api.dart';
+import 'fakes/fake_ai_tutor_api.dart';
 import 'fakes/fake_completion_api.dart';
 import 'fakes/fake_review_api.dart';
 import 'fakes/fake_scholar_api.dart';
@@ -348,6 +349,23 @@ Future<void> _showAwardScreen(
 }
 
 void main() {
+  testWidgets('Student dashboard opens the authenticated AI Quran Tutor', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final tutor = FakeAiTutorApi();
+    await tester.pumpWidget(QuranConnectApp(
+      api: _FakeAuthApi(), learningApi: _FakeLearningApi(),
+      messagingApi: FakeMessagingApi(), aiTutorApi: tutor,
+    ));
+    await _enterSignIn(tester);
+    await _tapVisible(tester, 'student-ai-tutor');
+    expect(find.text('AI Quran Tutor'), findsOneWidget);
+    await _tapVisible(tester, 'tutor-suggestion-0');
+    expect(tutor.questions, ['What does the Quran teach about patience?']);
+    expect(tutor.lastToken, 'fake-test-token');
+    expect(find.text('Quran 2:153'), findsOneWidget);
+  });
+
   testWidgets('Student dashboard opens live scholar directory and can jump to requests', (tester) async {
     await tester.binding.setSurfaceSize(const Size(430, 932));
     addTearDown(() => tester.binding.setSurfaceSize(null));
