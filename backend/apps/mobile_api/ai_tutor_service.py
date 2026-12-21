@@ -16,6 +16,7 @@ DISCLAIMER = (
     "AI-generated educational guidance, not a fatwa. "
     "Check the quoted sources and consult a qualified scholar when needed."
 )
+DEFAULT_TUTOR_MODEL = "openai/gpt-oss-120b"
 MAX_SOURCES = 6
 MAX_EXCERPT = 5000
 
@@ -125,7 +126,7 @@ def generate_answer(question, references):
         raise TutorUnavailable("The AI provider has not been configured.")
     from groq import Groq
 
-    model = os.environ.get("MOBILE_AI_TUTOR_MODEL", "llama-3.3-70b-versatile")
+    model = os.environ.get("MOBILE_AI_TUTOR_MODEL", "").strip() or DEFAULT_TUTOR_MODEL
     client = Groq(api_key=key, timeout=25.0, max_retries=0)
     evidence = [
         {"id": ref["id"], "label": ref["label"], "excerpt": ref["excerpt"]}

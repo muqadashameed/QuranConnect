@@ -1,6 +1,9 @@
 import json
+import os
+import sys
+from types import SimpleNamespace
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -12,6 +15,7 @@ from .ai_tutor_service import (
     _reference,
     _resolve_answer,
     ask_tutor,
+    generate_answer,
 )
 
 SERVICE = "apps.mobile_api.ai_tutor_service"
@@ -28,6 +32,43 @@ HADITH = _reference("sahih-bukhari_1", "Fixture hadith", {
 
 
 class TutorServiceTests(TestCase):
+    def test_default_provider_model_is_gpt_oss_120b(self):
+        for override in (None, "", "   "):
+            with self.subTest(override=override):
+                client = Mock()
+                client.chat.completions.create.return_value = SimpleNamespace(
+                    choices=[SimpleNamespace(message=SimpleNamespace(content="{}"))],
+                )
+                provider = Mock(return_value=client)
+                env = {"GROQ_API_KEY": "test-only-key"}
+                if override is not None:
+                    env["MOBILE_AI_TUTOR_MODEL"] = override
+                with patch.dict(os.environ, env, clear=True), patch.dict(
+                    sys.modules, {"groq": SimpleNamespace(Groq=provider)},
+                ):
+                    self.assertEqual(generate_answer("Fixture question", [QURAN]), "{}")
+                self.assertEqual(
+                    client.chat.completions.create.call_args.kwargs["model"],
+                    "openai/gpt-oss-120b",
+                )
+
+    def test_provider_model_remains_configurable(self):
+        client = Mock()
+        client.chat.completions.create.return_value = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="{}"))],
+        )
+        with patch.dict(os.environ, {
+            "GROQ_API_KEY": "test-only-key",
+            "MOBILE_AI_TUTOR_MODEL": " openai/gpt-oss-20b ",
+        }, clear=True), patch.dict(
+            sys.modules, {"groq": SimpleNamespace(Groq=Mock(return_value=client))},
+        ):
+            generate_answer("Fixture question", [QURAN])
+        self.assertEqual(
+            client.chat.completions.create.call_args.kwargs["model"],
+            "openai/gpt-oss-20b",
+        )
+
     def test_valid_source_identifiers(self):
         self.assertEqual(QURAN["label"], "Quran 2:153")
         self.assertEqual(HADITH["label"], "Sahih al-Bukhari, Hadith 1")

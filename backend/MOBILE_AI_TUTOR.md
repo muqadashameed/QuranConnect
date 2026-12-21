@@ -92,12 +92,16 @@ through a secret environment variable (for zsh on macOS):
 read -s "GROQ_API_KEY?Groq API key: "
 echo
 export GROQ_API_KEY
+export TOKENIZERS_PARALLELISM=false
 python manage.py runserver 127.0.0.1:8000 --settings=config.mobile_dev_settings
 ```
 
-The existing web tutor's configured model is the default. If unavailable
-in your Groq account, set `MOBILE_AI_TUTOR_MODEL` to an available
-JSON-output-capable chat model. Never commit API keys or place them in
+The mobile tutor now defaults to `openai/gpt-oss-120b` through Groq.
+The previous Llama model is no longer available in the local developer
+account. Set `MOBILE_AI_TUTOR_MODEL` to an available JSON-output-capable
+chat model to override the default; this does not require a Flutter rebuild.
+`TOKENIZERS_PARALLELISM=false` disables tokenizer parallelism in the local
+server to avoid the fork warning. Never commit API keys or place them in
 Flutter. These settings do not automatically load the web project's .env.
 
 ## Grounding and limitations
