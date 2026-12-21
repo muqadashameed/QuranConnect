@@ -1,0 +1,4 @@
+# Optional: versions used by the existing QuranConnect web tutor.
+# Install in addition to requirements-mobile-dev.txt.
+chromadb==1.5.5
+groq==1.1.1
