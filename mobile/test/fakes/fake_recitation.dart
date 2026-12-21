@@ -1,0 +1,85 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:quranconnect/auth/auth_api.dart';
+import 'package:quranconnect/recitation/recitation_api.dart';
+import 'package:quranconnect/recitation/recitation_audio.dart';
+
+// Synthetic text, not a claim about scripture.
+const verseFixture = RecitationVerse(surah: 1, ayah: 1, reference: 'Quran 1:1',
+  arabic: 'كتاب علم', excerpt: 'Fixture excerpt');
+const resultFixture = RecitationResult(verse: verseFixture, transcript: 'كتاب نور',
+  wordMatchPercent: 50, words: [
+    RecitationWord(expected: 'كتاب', heard: 'كتاب', match: WordMatch.correct),
+    RecitationWord(expected: 'علم', heard: 'نور', match: WordMatch.wrong),
+  ], disclaimer: 'Recognized wording only; not Tajweed pronunciation assessment.');
+const noTranscriptFixture = RecitationResult(verse: verseFixture, transcript: '',
+  wordMatchPercent: null, words: [], disclaimer: 'Recognized wording only.');
+
+class FakeRecitationApi implements RecitationApi {
+  String? lastToken;
+  int? lastSurah, lastAyah;
+  int loads = 0, uploads = 0;
+  bool? lastConsent;
+  Uint8List? lastBytes;
+  AuthException? loadError, uploadError;
+  RecitationResult result = resultFixture;
+  Completer<RecitationResult>? gate;
+  @override
+  Future<RecitationVerse> getVerse(String token, int surah, int ayah) async {
+    loads++;
+    lastToken = token;
+    lastSurah = surah;
+    lastAyah = ayah;
+    if (loadError case final error?) throw error;
+    return verseFixture;
+  }
+  @override
+  Future<RecitationResult> analyze(String token, RecitationVerse verse,
+      Uint8List wavBytes, {required bool consent}) async {
+    uploads++;
+    lastToken = token;
+    lastConsent = consent;
+    lastBytes = wavBytes;
+    if (uploadError case final error?) throw error;
+    final pending = gate;
+    return pending == null ? result : await pending.future;
+  }
+}
+
+class FakeRecitationAudio implements RecitationAudio {
+  final bytes = Uint8List(128);
+  int starts = 0, stops = 0, plays = 0, playbackStops = 0, discards = 0, disposals = 0;
+  AuthException? startError;
+  void Function()? completePlayback;
+  @override
+  Future<void> start() async {
+    starts++;
+    if (startError case final error?) throw error;
+  }
+  @override
+  Future<Uint8List> stop() async {
+    stops++;
+    return bytes;
+  }
+  @override
+  Future<void> play(void Function() onComplete) async {
+    plays++;
+    completePlayback = onComplete;
+  }
+  @override
+  Future<void> stopPlayback() async {
+    playbackStops++;
+    completePlayback = null;
+  }
+  @override
+  Future<void> discard() async {
+    discards++;
+    completePlayback = null;
+  }
+  @override
+  Future<void> dispose() async {
+    disposals++;
+    completePlayback = null;
+  }
+}
