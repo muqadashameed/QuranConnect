@@ -19,12 +19,12 @@ upload work without FFmpeg. There are no new Python packages or migrations.
 Run:
 
     python manage.py check --settings=config.mobile_dev_settings
-    python manage.py test apps.mobile_api.test_recitation_service apps.mobile_api.test_recitation --settings=config.mobile_dev_settings
+    python manage.py test apps.mobile_api.test_recitation_service apps.mobile_api.test_recitation_detection apps.mobile_api.test_recitation --settings=config.mobile_dev_settings
     python manage.py test apps.mobile_api --settings=config.mobile_dev_settings
 
 ## API contract
 
-Both routes require the existing mobile token authentication.
+All routes require the existing mobile token authentication.
 
 - GET /api/v1/recitation/verse/?surah=2&ayah=1: returns the exact selected
   verse as surah, ayah, reference, arabic and excerpt (from the index).
@@ -32,7 +32,16 @@ Both routes require the existing mobile token authentication.
   (integer), consent (true), and audio_file (WAV, MP3 or M4A, 1–60 seconds of
   decoded audio, up to 6 MiB). Standard WAV must be mono 16-bit PCM at 8–48 kHz.
   MP3 and M4A files are decoded to mono 16-bit PCM at 16 kHz server-side. This endpoint is limited to five requests per
-  minute per authenticated user. Consent is required for each request.
+  minute per authenticated user. Consent is required for each audio request.
+- POST /api/v1/recitation/detect/: the same consent and audio_file multipart
+  fields, without surah or ayah. Returns status (matches, no_match or
+  no_transcript), transcript, candidates (up to five full verse records),
+  more_candidates, and detection_token. Shares the manual audio rate limit.
+- POST /api/v1/recitation/confirm/: JSON fields detection_token, surah and ayah.
+  Reuses the transcript and returns the existing analysis result. The user-bound
+  signed token expires after ten minutes (or if the server signing key changes).
+  Confirm any exact indexed verse, including a manually selected fallback;
+  confirmation does not contact Groq. Limited to fifteen confirmations/minute.
 
 Successful analysis returns status (analyzed or no_transcript), verse, transcript,
 word_match_percent (integer 0–100 or null), words (alignment rows with expected,
@@ -46,7 +55,17 @@ Do not retry an upload automatically; let the learner decide.
 
 ## Scope and privacy
 
-The selected verse is fetched by exact ID, not guessed from the transcript.
+The manual or confirmed verse is fetched by exact ID. Automatic detection
+first transcribes audio, then scans bounded pages of Quran records in the
+existing Chroma index. It prefers normalized whole-verse matches, otherwise
+suggests near-full matches with at least three aligned words and a 70% wording
+match. Short, partial and unrelated phrases generally yield no match; exact
+repeated verses are listed separately. These thresholds are heuristic, not
+calibrated confidence. The learner must confirm the intended reference before
+a score is displayed. The signed transcript token is not encryption and must
+not be logged or treated as persistent history. No audio is uploaded twice for
+confirmation. This feature supports one verse per recording, not detection of
+multiple verses or pronunciation accuracy.
 The original indexed Arabic is displayed; the alignment removes vocalization
 marks for comparison and tolerates common Uthmani/standard spelling variants.
 The percentage is the number of matching words divided by the number of aligned

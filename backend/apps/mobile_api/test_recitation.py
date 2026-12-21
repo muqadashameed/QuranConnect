@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core import signing
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from rest_framework.authtoken.models import Token
@@ -138,3 +139,93 @@ class RecitationEndpointTests(APITestCase):
             self.assertEqual(self.upload().status_code, 200)
         self.assertEqual(self.upload().status_code, 429)
         self.assertEqual(analyze.call_count, 5)
+
+
+class AutomaticDetectionEndpointTests(APITestCase):
+    setUp = RecitationEndpointTests.setUp
+
+    def detect(self, **overrides):
+        payload = {"consent": "true",
+                   "audio_file": SimpleUploadedFile("practice.wav", wav_fixture(), "audio/wav")}
+        payload.update(overrides)
+        return self.client.post(ROOT + "detect/", payload, format="multipart")
+
+    def confirm(self, token, **overrides):
+        payload = {"detection_token": token, "surah": 2, "ayah": 1}
+        payload.update(overrides)
+        return self.client.post(ROOT + "confirm/", payload, format="json")
+
+    def token(self):
+        from .recitation_views import DETECTION_SALT
+        return signing.dumps({"user": str(self.student.pk), "transcript": "كتاب علم"},
+                             salt=DETECTION_SALT)
+
+    @patch(f"{SERVICE}.transcribe", return_value="كتاب علم")
+    @patch(f"{SERVICE}._indexed_verses", return_value=[VERSE])
+    @patch(f"{VIEW}.get_verse", return_value=VERSE)
+    def test_detect_confirm_reuses_transcript_without_second_upload(self, lookup, index, provider):
+        response = self.detect()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["candidates"], [VERSE])
+        self.assertNotIn("word_match_percent", response.data)
+        self.assertNotIn("words", response.data)
+        confirmation = self.confirm(response.data["detection_token"])
+        self.assertEqual(confirmation.status_code, 200)
+        self.assertEqual(confirmation.data["word_match_percent"], 100)
+        self.assertEqual(confirmation.data["verse"], VERSE)
+        provider.assert_called_once_with(wav_fixture())
+
+    @patch(f"{VIEW}.detect_recitation")
+    @patch(f"{VIEW}.get_verse")
+    def test_authentication_and_consent_are_required(self, lookup, detect):
+        self.assertEqual(self.detect(consent="false").status_code, 400)
+        self.client.credentials()
+        self.assertEqual(self.detect().status_code, 401)
+        self.assertEqual(self.confirm(self.token()).status_code, 401)
+        detect.assert_not_called()
+        lookup.assert_not_called()
+
+    @patch(f"{VIEW}.get_verse")
+    def test_tampered_and_other_user_tokens_rejected(self, lookup):
+        from .recitation_views import DETECTION_SALT
+        foreign = signing.dumps({"user": "another-account", "transcript": "كتاب علم"},
+                                salt=DETECTION_SALT)
+        for token in (self.token() + "tampered", foreign):
+            self.assertEqual(self.confirm(token).status_code, 400)
+        lookup.assert_not_called()
+
+    @patch(f"{VIEW}.get_verse")
+    @patch(f"{VIEW}.signing.loads", side_effect=signing.SignatureExpired)
+    def test_expired_token_prompts_new_detection(self, loads, lookup):
+        response = self.confirm(self.token())
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("detection_token", response.data)
+        self.assertEqual(loads.call_args.kwargs["max_age"], 600)
+        lookup.assert_not_called()
+
+    @patch(f"{VIEW}.get_verse", return_value=VERSE)
+    @patch(f"{SERVICE}.transcribe")
+    def test_manual_fallback_can_confirm_existing_transcript(self, transcribe, lookup):
+        response = self.confirm(self.token())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["word_match_percent"], 100)
+        transcribe.assert_not_called()
+
+    @patch(f"{VIEW}.detect_recitation")
+    def test_invalid_audio_does_not_reach_transcription(self, detect):
+        response = self.detect(audio_file=SimpleUploadedFile("bad.wav", b"invalid", "audio/wav"))
+        self.assertEqual(response.status_code, 400)
+        detect.assert_not_called()
+
+    @patch(f"{VIEW}.detect_recitation", return_value={
+        "status": "no_match", "transcript": "نور", "candidates": [], "more_candidates": False,
+    })
+    @patch(f"{VIEW}.analyze_recitation", return_value={"status": "analyzed"})
+    def test_automatic_and_manual_share_upload_rate_limit(self, analyze, detect):
+        for _ in range(4):
+            self.assertEqual(self.detect().status_code, 200)
+        payload = {"surah": 2, "ayah": 1, "consent": "true",
+                   "audio_file": SimpleUploadedFile("practice.wav", wav_fixture(), "audio/wav")}
+        self.assertEqual(self.client.post(ROOT + "analyze/", payload, format="multipart").status_code, 200)
+        self.assertEqual(self.detect().status_code, 429)
+        self.assertEqual(detect.call_count, 4)

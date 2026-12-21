@@ -266,21 +266,135 @@ def compare_words(expected, heard):
     return score, feedback
 
 
+def _recognized_transcript(wav_bytes):
+    transcript = transcribe(wav_bytes)
+    if not isinstance(transcript, str) or len(transcript) > 4000:
+        raise RecitationUnavailable("Invalid provider response.")
+    return transcript.strip()
+
+
+def result_from_transcript(verse, transcript):
+    score, words = compare_words(verse["arabic"], transcript)
+    return {
+        "status": "analyzed" if score is not None else "no_transcript",
+        "verse": verse, "transcript": transcript,
+        "word_match_percent": score, "words": words, "disclaimer": DISCLAIMER,
+    }
+
+
 def analyze_recitation(surah, ayah, wav_bytes):
     verse = get_verse(surah, ayah)
     try:
-        transcript = transcribe(wav_bytes)
-        if not isinstance(transcript, str) or len(transcript) > 4000:
-            raise RecitationUnavailable("Invalid provider response.")
-        transcript = transcript.strip()
-        score, words = compare_words(verse["arabic"], transcript)
-        return {
-            "status": "analyzed" if score is not None else "no_transcript",
-            "verse": verse, "transcript": transcript,
-            "word_match_percent": score, "words": words, "disclaimer": DISCLAIMER,
-        }
+        return result_from_transcript(verse, _recognized_transcript(wav_bytes))
     except RecitationUnavailable:
         raise
     except Exception as exc:
         logger.warning("Mobile transcription unavailable (%s)", type(exc).__name__)
+        raise RecitationUnavailable() from None
+
+
+MAX_CANDIDATES = 5
+INDEX_PAGE_SIZE = 512
+MAX_INDEX_RECORDS = 8000
+
+
+def _indexed_verses():
+    """Walk only Quran records, in bounded pages; never invent a verse."""
+    try:
+        collection = _collection()
+        seen = set()
+        offset = 0
+        while offset <= MAX_INDEX_RECORDS:
+            rows = collection.get(
+                where={"source": "Quran"}, include=["documents", "metadatas"],
+                limit=INDEX_PAGE_SIZE, offset=offset,
+            )
+            ids, documents, metadata = rows["ids"], rows["documents"], rows["metadatas"]
+            if not (len(ids) == len(documents) == len(metadata) <= INDEX_PAGE_SIZE):
+                raise RecitationUnavailable("Invalid Quran index page.")
+            if not ids:
+                break
+            if offset + len(ids) > MAX_INDEX_RECORDS:
+                raise RecitationUnavailable("Unexpected Quran index size.")
+            for record_id, document, meta in zip(ids, documents, metadata):
+                reference = _reference(record_id, document, meta)
+                if reference is None or reference["source"] != "Quran":
+                    continue
+                if record_id in seen:
+                    continue
+                seen.add(record_id)
+                yield {
+                    "surah": reference["surah_number"], "ayah": reference["ayah_number"],
+                    "reference": reference["label"], "arabic": reference["arabic"],
+                    "excerpt": reference["excerpt"],
+                }
+            offset += len(ids)
+            if len(ids) < INDEX_PAGE_SIZE:
+                break
+        if not seen:
+            raise RecitationUnavailable("The Quran index has no usable verses.")
+    except RecitationUnavailable:
+        raise
+    except Exception as exc:
+        logger.warning("Mobile Quran detection index unavailable (%s)", type(exc).__name__)
+        raise RecitationUnavailable() from None
+
+
+def find_verse_candidates(transcript, verses):
+    """Prefer whole-verse matches; offer conservative near matches, never certainty."""
+    heard = [_variants(word) for word in _tokens(transcript)]
+    if not heard:
+        return [], False
+    if len(heard) > MAX_WORDS:
+        raise RecitationUnavailable("Unsupported transcript length.")
+    heard_forms = set().union(*heard)
+    exact, near = [], []
+    for verse in verses:
+        expected = [_variants(word) for word in _tokens(verse["arabic"])]
+        if not expected or len(expected) > MAX_WORDS:
+            continue
+        if len(expected) == len(heard) and all(a & b for a, b in zip(expected, heard)):
+            exact.append(verse)
+            continue
+        # Short phrases, isolated shared words and partial verses are too
+        # ambiguous for approximate matching. Only consider near-full matches.
+        longest = max(len(expected), len(heard))
+        if len(heard) < 4 or min(len(expected), len(heard)) * 100 < 70 * longest:
+            continue
+        # Cheap upper bound before performing the word alignment.
+        overlap = sum(bool(forms & heard_forms) for forms in expected)
+        if overlap < 3 or overlap * 100 < 70 * longest:
+            continue
+        score, words = compare_words(verse["arabic"], transcript)
+        matched = sum(word["status"] == "correct" for word in words)
+        if score is not None and score >= 70 and matched >= 3:
+            near.append((score, verse))
+
+    # Identical short verses occur in different places. Show the references
+    # separately and require the learner's confirmation even for exact matches.
+    if exact:
+        ordered = sorted(exact, key=lambda verse: (verse["surah"], verse["ayah"]))
+    else:
+        ordered = [verse for _, verse in sorted(
+            near, key=lambda item: (-item[0], item[1]["surah"], item[1]["ayah"]),
+        )]
+    return ordered[:MAX_CANDIDATES], len(ordered) > MAX_CANDIDATES
+
+
+def detect_recitation(wav_bytes):
+    """Transcribe once and retrieve possible references without calculating a result."""
+    try:
+        transcript = _recognized_transcript(wav_bytes)
+        if not _tokens(transcript):
+            return {"status": "no_transcript", "transcript": transcript,
+                    "candidates": [], "more_candidates": False}
+        candidates, more = find_verse_candidates(transcript, _indexed_verses())
+        return {
+            "status": "matches" if candidates else "no_match",
+            "transcript": transcript, "candidates": candidates, "more_candidates": more,
+        }
+    except RecitationUnavailable:
+        raise
+    except Exception as exc:
+        logger.warning("Mobile recitation detection unavailable (%s)", type(exc).__name__)
         raise RecitationUnavailable() from None

@@ -8,7 +8,7 @@ class VerseSerializer(serializers.Serializer):
     ayah = serializers.IntegerField(min_value=1, max_value=286)
 
 
-class RecitationSerializer(VerseSerializer):
+class RecordingSerializer(serializers.Serializer):
     consent = serializers.BooleanField(required=True)
     audio_file = serializers.FileField(allow_empty_file=False, max_length=255)
 
@@ -21,3 +21,11 @@ class RecitationSerializer(VerseSerializer):
         if value.size > MAX_AUDIO_BYTES:
             raise serializers.ValidationError("The recording must be at most 6 MiB.")
         return value
+
+
+class RecitationSerializer(VerseSerializer, RecordingSerializer):
+    pass
+
+
+class ConfirmRecitationSerializer(VerseSerializer):
+    detection_token = serializers.CharField(max_length=32000)
