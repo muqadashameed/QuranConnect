@@ -34,10 +34,15 @@ typedef ByteTransport = Future<AuthResponse> Function(
 
 /// Shared transport for versioned QuranConnect API modules.
 class JsonApiClient {
-  const JsonApiClient({this.baseUrl, this.transport = ioTransport});
+  const JsonApiClient({
+    this.baseUrl,
+    this.transport = ioTransport,
+    this.requestTimeout = const Duration(seconds: 20),
+  });
 
   final String? baseUrl;
   final AuthTransport transport;
+  final Duration requestTimeout;
 
   static const _configuredUrl = String.fromEnvironment(
     'QURANCONNECT_API_BASE_URL',
@@ -75,15 +80,20 @@ class JsonApiClient {
     String method,
     Uri uri,
     Map<String, String> headers,
-    String? body,
-  ) => ioBytesTransport(method, uri, headers, body == null ? <int>[] : utf8.encode(body));
+    String? body, {
+    Duration timeout = const Duration(seconds: 18),
+  }) => ioBytesTransport(
+    method, uri, headers, body == null ? <int>[] : utf8.encode(body),
+    timeout: timeout,
+  );
 
   static Future<AuthResponse> ioBytesTransport(
     String method,
     Uri uri,
     Map<String, String> headers,
-    List<int> bytes,
-  ) async {
+    List<int> bytes, {
+    Duration timeout = const Duration(seconds: 18),
+  }) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
     try {
       return await (() async {
@@ -105,7 +115,7 @@ class JsonApiClient {
           }
         }
         return AuthResponse(response.statusCode, utf8.decode(buffer));
-      })().timeout(const Duration(seconds: 18));
+      })().timeout(timeout);
     } finally {
       client.close(force: true);
     }
@@ -161,7 +171,7 @@ class JsonApiClient {
   }) async {
     final AuthResponse response;
     try {
-      response = await send().timeout(const Duration(seconds: 20));
+      response = await send().timeout(requestTimeout);
     } on TimeoutException {
       throw const AuthException('The server took too long to respond. Try again.');
     } on IOException {
