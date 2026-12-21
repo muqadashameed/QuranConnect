@@ -12,6 +12,7 @@ class StudentDashboard extends StatelessWidget {
     required this.openRequests,
     this.openScholars,
     this.openAiTutor,
+    this.openRecitation,
     required this.openWallet,
     required this.openModule,
   });
@@ -20,6 +21,7 @@ class StudentDashboard extends StatelessWidget {
   final VoidCallback openRequests;
   final VoidCallback? openScholars;
   final VoidCallback? openAiTutor;
+  final VoidCallback? openRecitation;
   final VoidCallback openWallet;
   final OpenModule openModule;
 
@@ -69,8 +71,8 @@ class StudentDashboard extends StatelessWidget {
           tileKey: 'student-recitation',
           icon: Icons.mic_none,
           title: 'Tajweed recitation analysis',
-          description: 'Practice recitation and receive feedback.',
-          onTap: () => openModule(
+          description: 'Practice an ayah and review recognized words.',
+          onTap: openRecitation ?? () => openModule(
             'Tajweed recitation analysis',
             'Recording and recitation feedback will be available when the analysis service is connected.',
           ),

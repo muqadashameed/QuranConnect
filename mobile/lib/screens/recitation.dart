@@ -1,0 +1,459 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../api/json_api_client.dart';
+import '../recitation/recitation_api.dart';
+import '../recitation/recitation_audio.dart';
+import '../theme.dart';
+
+class RecitationScreen extends StatefulWidget {
+  const RecitationScreen({super.key, required this.api, required this.token,
+    required this.onUnauthorized, this.audio});
+
+  final RecitationApi api;
+  final String token;
+  final VoidCallback onUnauthorized;
+  final RecitationAudio? audio;
+
+  @override
+  State<RecitationScreen> createState() => _RecitationScreenState();
+}
+
+class _RecitationScreenState extends State<RecitationScreen> with WidgetsBindingObserver {
+  final _surah = TextEditingController(text: '1');
+  final _ayah = TextEditingController(text: '1');
+  final _feedbackKey = GlobalKey();
+  late final RecitationAudio _audio;
+  Timer? _timer;
+  RecitationVerse? _verse;
+  RecitationResult? _result;
+  Uint8List? _bytes;
+  String? _error;
+  int _seconds = 0;
+  bool _recording = false, _playing = false, _consent = false;
+  bool _busy = false, _expired = false, _background = false;
+  static const _limit = 55;
+
+  @override
+  void initState() {
+    super.initState();
+    _audio = widget.audio ?? DeviceRecitationAudio();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
+    _surah.dispose();
+    _ayah.dispose();
+    _bytes = null;
+    unawaited(_audio.dispose().catchError((Object _) {}));
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _background = false;
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _background = true;
+      if (_recording && !_busy) {
+        unawaited(_discard(interrupted: true));
+      } else if (_playing && !_busy) {
+        unawaited(_togglePlayback());
+      }
+    }
+  }
+
+  bool get _locked => _busy || _expired;
+  void _begin() => setState(() { _busy = true; _error = null; });
+  void _finish() {
+    if (mounted) setState(() => _busy = false);
+  }
+
+  void _handleError(Object error, String fallback) {
+    if (!mounted) return;
+    if (error is AuthException && error.statusCode == 401) {
+      _timer?.cancel();
+      setState(() {
+        _expired = true;
+        _recording = false;
+        _playing = false;
+        _bytes = null;
+        _result = null;
+        _verse = null;
+        _consent = false;
+      });
+      unawaited(_audio.discard().catchError((Object _) {}));
+      widget.onUnauthorized();
+      return;
+    }
+    setState(() => _error = error is AuthException ? error.message : fallback);
+  }
+
+  Future<void> _loadVerse() async {
+    if (_locked || _verse != null) return;
+    final surah = int.tryParse(_surah.text.trim());
+    final ayah = int.tryParse(_ayah.text.trim());
+    if (surah == null || surah < 1 || surah > 114 ||
+        ayah == null || ayah < 1 || ayah > 286) {
+      setState(() => _error = 'Enter a surah from 1–114 and an ayah from 1–286.');
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    _begin();
+    try {
+      final verse = await widget.api.getVerse(widget.token, surah, ayah);
+      if (mounted) setState(() => _verse = verse);
+    } catch (error) {
+      if (error is AuthException && error.statusCode == 404 && mounted) {
+        setState(() => _error = 'That ayah was not found. Check the surah and ayah numbers.');
+      } else {
+        _handleError(error, 'Could not load the selected verse.');
+      }
+    } finally {
+      _finish();
+    }
+  }
+
+  Future<void> _start() async {
+    if (_locked || _recording || _playing || _verse == null) return;
+    _begin();
+    setState(() { _bytes = null; _result = null; _consent = false; _seconds = 0; });
+    try {
+      await _audio.start();
+      if (!mounted) return;
+      if (_background) {
+        await _audio.discard();
+        if (mounted) setState(() => _error = 'Recording interrupted. Please try again.');
+        return;
+      }
+      setState(() => _recording = true);
+      _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted || !_recording) {
+          timer.cancel();
+          return;
+        }
+        setState(() => _seconds = timer.tick > _limit ? _limit : timer.tick);
+        if (timer.tick >= _limit) unawaited(_stop());
+      });
+    } catch (error) {
+      _handleError(error, 'Could not start the microphone. Check device permissions and try again.');
+    } finally {
+      _finish();
+    }
+  }
+
+  Future<void> _stop() async {
+    if (_locked || !_recording || _seconds < 1) return;
+    _timer?.cancel();
+    _begin();
+    setState(() => _recording = false);
+    try {
+      final bytes = await _audio.stop();
+      if (mounted) setState(() => _bytes = bytes);
+    } catch (error) {
+      _handleError(error, 'Could not save the recording. Try recording again.');
+    } finally {
+      _finish();
+    }
+  }
+
+  Future<void> _togglePlayback() async {
+    if (_locked || _recording || _bytes == null) return;
+    _begin();
+    try {
+      if (_playing) {
+        await _audio.stopPlayback();
+        if (mounted) setState(() => _playing = false);
+      } else {
+        setState(() => _playing = true);
+        await _audio.play(() {
+          if (mounted) setState(() => _playing = false);
+        });
+        if (_background) {
+          await _audio.stopPlayback();
+          if (mounted) setState(() => _playing = false);
+        }
+      }
+    } catch (error) {
+      if (mounted) setState(() => _playing = false);
+      _handleError(error, 'Could not play the recording.');
+    } finally {
+      _finish();
+    }
+  }
+
+  Future<void> _discard({bool changeVerse = false, bool interrupted = false}) async {
+    if (_locked) return;
+    _timer?.cancel();
+    _begin();
+    setState(() {
+      _recording = false; _playing = false; _bytes = null;
+      _result = null; _consent = false; _seconds = 0;
+      if (changeVerse) _verse = null;
+    });
+    try {
+      await _audio.discard();
+      if (interrupted && mounted) {
+        setState(() => _error = 'Recording interrupted. Please record again.');
+      }
+    } catch (error) {
+      _handleError(error, 'Could not clean up the recording. Please try again.');
+    } finally {
+      _finish();
+    }
+  }
+
+  Future<void> _analyze() async {
+    final verse = _verse;
+    final bytes = _bytes;
+    if (_locked || _playing || _recording || !_consent || verse == null || bytes == null) return;
+    _begin();
+    setState(() { _consent = false; _result = null; });
+    try {
+      final result = await widget.api.analyze(widget.token, verse, bytes, consent: true);
+      if (mounted) {
+        setState(() => _result = result);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final target = _feedbackKey.currentContext;
+          if (mounted && target != null) {
+            unawaited(Scrollable.ensureVisible(target,
+              alignment: 0.05, duration: const Duration(milliseconds: 250)));
+          }
+        });
+      }
+    } catch (error) {
+      _handleError(error, 'Could not analyze the recording. Please try again.');
+    } finally {
+      _finish();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final verse = _verse;
+    final result = _result;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Tajweed practice')),
+      body: SafeArea(child: SingleChildScrollView(
+        key: const Key('recitation-scroll'),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+        child: Center(child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Text('Practice your recitation', style: TextStyle(
+              fontSize: 25, color: quranInk, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 6),
+            const Text('Choose an ayah, recite it, and review the recognized words.',
+              style: TextStyle(color: quranMuted, height: 1.5)),
+            const SizedBox(height: 20),
+            if (verse == null) ...[
+              Row(children: [
+                Expanded(child: TextField(key: const Key('recitation-surah'),
+                  controller: _surah, enabled: !_locked, keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Surah', hintText: '1–114'))),
+                const SizedBox(width: 12),
+                Expanded(child: TextField(key: const Key('recitation-ayah'),
+                  controller: _ayah, enabled: !_locked, keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Ayah', hintText: '1–286'))),
+              ]),
+              const SizedBox(height: 12),
+              FilledButton.icon(key: const Key('recitation-load'),
+                onPressed: _locked ? null : _loadVerse,
+                icon: const Icon(Icons.menu_book_outlined), label: const Text('Load verse')),
+            ] else ...[
+              _Panel(tint: true, children: [
+                Row(children: [
+                  Expanded(child: Text(verse.reference, style: const TextStyle(
+                    fontWeight: FontWeight.w700, color: quranBlue, fontSize: 17))),
+                  TextButton(key: const Key('recitation-change'),
+                    onPressed: _locked || _recording ? null : () => _discard(changeVerse: true),
+                    child: const Text('Change verse')),
+                ]),
+                const SizedBox(height: 10),
+                SelectableText(verse.arabic, textDirection: TextDirection.rtl,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 30, height: 1.8, color: quranInk)),
+                ExpansionTile(tilePadding: EdgeInsets.zero, title: const Text('Verse excerpt'),
+                  children: [SelectableText(verse.excerpt, style: const TextStyle(
+                    color: quranMuted, height: 1.45))]),
+              ]),
+              const SizedBox(height: 16),
+              _Panel(children: [
+                const Text('Your recording', style: TextStyle(
+                  fontSize: 19, fontWeight: FontWeight.w700, color: quranInk)),
+                const SizedBox(height: 8),
+                const Text('Record one verse (1–55 seconds). Audio stays on your device until you choose to send it to Groq for transcription.',
+                  style: TextStyle(color: quranMuted, height: 1.45)),
+                const SizedBox(height: 16),
+                Center(child: Icon(_recording ? Icons.mic : Icons.mic_none,
+                  size: 38, color: _recording ? Colors.red.shade700 : quranBlue)),
+                Center(child: Text('00:${_seconds.toString().padLeft(2, '0')}',
+                  key: const Key('recitation-timer'), style: const TextStyle(
+                    fontSize: 32, fontWeight: FontWeight.w700, color: quranInk))),
+                Center(child: Text(_recording ? 'Recording…' : _bytes == null ?
+                  'Ready to record' : 'Recording ready', style: const TextStyle(color: quranMuted))),
+                const SizedBox(height: 14),
+                if (_recording)
+                  FilledButton.icon(key: const Key('recitation-stop'),
+                    onPressed: _locked || _seconds < 1 ? null : _stop,
+                    icon: const Icon(Icons.stop), label: const Text('Stop recording'))
+                else
+                  FilledButton.icon(key: const Key('recitation-record'),
+                    onPressed: _locked || _playing ? null : _start,
+                    icon: const Icon(Icons.mic_none),
+                    label: Text(_bytes == null ? 'Start recording' : 'Record again')),
+                if (_bytes != null && !_recording) ...[
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(key: const Key('recitation-play'),
+                    onPressed: _locked ? null : _togglePlayback,
+                    icon: Icon(_playing ? Icons.stop_circle_outlined : Icons.play_circle_outline),
+                    label: Text(_playing ? 'Stop playback' : 'Listen to recording')),
+                ],
+                if (_recording || _bytes != null)
+                  TextButton.icon(key: const Key('recitation-discard'),
+                    onPressed: _locked ? null : () => _discard(),
+                    icon: const Icon(Icons.delete_outline), label: const Text('Discard recording')),
+              ]),
+              if (_bytes != null && !_recording) ...[
+                const SizedBox(height: 14),
+                CheckboxListTile(key: const Key('recitation-consent'), contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text('I consent to sending this recording to Groq for transcription.'),
+                  subtitle: const Text('Avoid private information. Provider retention depends on its policy.'),
+                  value: _consent, onChanged: _locked || _playing ? null :
+                    (value) => setState(() => _consent = value ?? false)),
+                FilledButton.icon(key: const Key('recitation-analyze'),
+                  onPressed: _locked || !_consent || _playing ? null : _analyze,
+                  icon: const Icon(Icons.analytics_outlined), label: const Text('Analyze recitation')),
+              ],
+            ],
+            if (_busy) ...[
+              const SizedBox(height: 16),
+              const LinearProgressIndicator(key: Key('recitation-loading')),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 16),
+              Text(_error!, key: const Key('recitation-error'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            ],
+            if (result != null) ...[
+              const SizedBox(height: 20),
+              _Feedback(key: _feedbackKey, result: result),
+            ],
+            const SizedBox(height: 20),
+            const Text('This tool compares recognized wording, not Tajweed pronunciation rules. Ask a qualified scholar to assess articulation and recitation.',
+              style: TextStyle(color: quranMuted, fontSize: 13, height: 1.5)),
+          ]),
+        )),
+      )),
+    );
+  }
+}
+
+class _Panel extends StatelessWidget {
+  const _Panel({required this.children, this.tint = false});
+  final List<Widget> children;
+  final bool tint;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(color: tint ? quranTint : Colors.white,
+      border: Border.all(color: const Color(0xFFD8E4E7)), borderRadius: BorderRadius.circular(18)),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+  );
+}
+
+String _label(WordMatch match) => switch (match) {
+  WordMatch.correct => 'Matched',
+  WordMatch.wrong => 'Different',
+  WordMatch.missing => 'Missing',
+  WordMatch.extra => 'Extra',
+};
+Color _color(WordMatch match) => switch (match) {
+  WordMatch.correct => const Color(0xFF176B50),
+  WordMatch.wrong => const Color(0xFFAF3636),
+  WordMatch.missing => const Color(0xFF855900),
+  WordMatch.extra => const Color(0xFF6550A0),
+};
+
+class _Feedback extends StatelessWidget {
+  const _Feedback({super.key, required this.result});
+  final RecitationResult result;
+  @override
+  Widget build(BuildContext context) {
+    final score = result.wordMatchPercent;
+    return _Panel(children: [
+      const Text('Recitation feedback', style: TextStyle(
+        fontSize: 21, fontWeight: FontWeight.w800, color: quranInk)),
+      const SizedBox(height: 12),
+      if (score == null)
+        const Text('No Arabic transcript was recognized. Try recording again in a quiet place.',
+          key: Key('recitation-no-transcript'), style: TextStyle(color: quranMuted, height: 1.5))
+      else ...[
+        Container(padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(color: quranTint, borderRadius: BorderRadius.circular(14)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('$score%', key: const Key('recitation-score'),
+              style: const TextStyle(color: quranBlue, fontSize: 36, fontWeight: FontWeight.w800)),
+            const Text('Recognized word match', style: TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 12),
+            LinearProgressIndicator(value: score / 100),
+          ])),
+        const SizedBox(height: 16),
+        Wrap(spacing: 12, runSpacing: 8, children: [
+          for (final match in WordMatch.values)
+            Text('${_label(match)}: ${result.words.where((word) => word.match == match).length}',
+              style: TextStyle(color: _color(match), fontWeight: FontWeight.w600)),
+        ]),
+      ],
+      if (result.transcript.trim().isNotEmpty) ...[
+        const SizedBox(height: 16),
+        const Text('Recognized transcript', style: TextStyle(fontWeight: FontWeight.w700)),
+        SelectableText(result.transcript, textDirection: TextDirection.rtl,
+          style: const TextStyle(fontSize: 22, height: 1.6, color: quranInk)),
+      ],
+      if (result.words.isNotEmpty) ...[
+        const SizedBox(height: 16),
+        const Text('Word-by-word comparison', style: TextStyle(fontWeight: FontWeight.w700)),
+        for (var index = 0; index < result.words.length; index++)
+          _WordRow(key: ValueKey('recitation-word-$index'), word: result.words[index]),
+      ],
+      const SizedBox(height: 14),
+      Text(result.disclaimer, style: const TextStyle(color: quranMuted, fontSize: 13, height: 1.45)),
+    ]);
+  }
+}
+
+class _WordRow extends StatelessWidget {
+  const _WordRow({super.key, required this.word});
+  final RecitationWord word;
+  @override
+  Widget build(BuildContext context) {
+    final color = _color(word.match);
+    Widget value(String label, String? value) => Expanded(child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: const TextStyle(fontSize: 12, color: quranMuted)),
+        Text(value ?? '—', textDirection: TextDirection.rtl,
+          style: const TextStyle(fontSize: 21, color: quranInk)),
+      ],
+    ));
+    return Container(
+      margin: const EdgeInsets.only(top: 8), padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.07),
+        border: Border.all(color: color.withValues(alpha: 0.3)), borderRadius: BorderRadius.circular(12)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(_label(word.match), style: TextStyle(color: color, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          value('Expected', word.expected), const SizedBox(width: 10), value('Recognized', word.heard),
+        ]),
+      ]),
+    );
+  }
+}

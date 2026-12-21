@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../ai_tutor/ai_tutor_api.dart';
+import '../recitation/recitation_api.dart';
 import '../auth/auth_api.dart';
 import '../learning/learning_api.dart';
 import '../messaging/messaging_api.dart';
@@ -66,6 +67,7 @@ class WelcomeScreen extends StatelessWidget {
     this.reviewApi = const DjangoReviewApi(),
     this.scholarApi = const DjangoScholarApi(),
     this.aiTutorApi = const DjangoAiTutorApi(),
+    this.recitationApi = const DjangoRecitationApi(),
   });
 
   final AuthApi api;
@@ -74,6 +76,7 @@ class WelcomeScreen extends StatelessWidget {
   final ReviewApi reviewApi;
   final ScholarApi scholarApi;
   final AiTutorApi aiTutorApi;
+  final RecitationApi recitationApi;
 
   @override
   Widget build(BuildContext context) {
@@ -148,13 +151,13 @@ class WelcomeScreen extends StatelessWidget {
         const SizedBox(height: 32),
         FilledButton(
           key: const Key('welcome-create'),
-          onPressed: () => _open(context, RoleSelectionScreen(api: api, learningApi: learningApi, messagingApi: messagingApi, reviewApi: reviewApi, scholarApi: scholarApi, aiTutorApi: aiTutorApi)),
+          onPressed: () => _open(context, RoleSelectionScreen(api: api, learningApi: learningApi, messagingApi: messagingApi, reviewApi: reviewApi, scholarApi: scholarApi, aiTutorApi: aiTutorApi, recitationApi: recitationApi)),
           child: const Text('Create an account'),
         ),
         const SizedBox(height: 12),
         OutlinedButton(
           key: const Key('welcome-signin'),
-          onPressed: () => _open(context, AuthScreen(api: api, learningApi: learningApi, messagingApi: messagingApi, reviewApi: reviewApi, scholarApi: scholarApi, aiTutorApi: aiTutorApi)),
+          onPressed: () => _open(context, AuthScreen(api: api, learningApi: learningApi, messagingApi: messagingApi, reviewApi: reviewApi, scholarApi: scholarApi, aiTutorApi: aiTutorApi, recitationApi: recitationApi)),
           child: const Text('Sign in'),
         ),
       ],
@@ -163,7 +166,7 @@ class WelcomeScreen extends StatelessWidget {
 }
 
 class RoleSelectionScreen extends StatefulWidget {
-  const RoleSelectionScreen({super.key, required this.api, required this.learningApi, this.messagingApi = const DjangoMessagingApi(), this.reviewApi = const DjangoReviewApi(), this.scholarApi = const DjangoScholarApi(), this.aiTutorApi = const DjangoAiTutorApi()});
+  const RoleSelectionScreen({super.key, required this.api, required this.learningApi, this.messagingApi = const DjangoMessagingApi(), this.reviewApi = const DjangoReviewApi(), this.scholarApi = const DjangoScholarApi(), this.aiTutorApi = const DjangoAiTutorApi(), this.recitationApi = const DjangoRecitationApi()});
 
   final AuthApi api;
   final LearningApi learningApi;
@@ -171,6 +174,7 @@ class RoleSelectionScreen extends StatefulWidget {
   final ReviewApi reviewApi;
   final ScholarApi scholarApi;
   final AiTutorApi aiTutorApi;
+  final RecitationApi recitationApi;
 
   @override
   State<RoleSelectionScreen> createState() => _RoleSelectionScreenState();
@@ -213,7 +217,7 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen> {
           key: const Key('role-continue'),
           onPressed: _selected == null
               ? null
-              : () => _open(context, AuthScreen(role: _selected!, api: widget.api, learningApi: widget.learningApi, messagingApi: widget.messagingApi, reviewApi: widget.reviewApi, scholarApi: widget.scholarApi, aiTutorApi: widget.aiTutorApi)),
+              : () => _open(context, AuthScreen(role: _selected!, api: widget.api, learningApi: widget.learningApi, messagingApi: widget.messagingApi, reviewApi: widget.reviewApi, scholarApi: widget.scholarApi, aiTutorApi: widget.aiTutorApi, recitationApi: widget.recitationApi)),
           child: const Text('Continue'),
         ),
       ],
@@ -306,6 +310,7 @@ class AuthScreen extends StatefulWidget {
     this.reviewApi = const DjangoReviewApi(),
     this.scholarApi = const DjangoScholarApi(),
     this.aiTutorApi = const DjangoAiTutorApi(),
+    this.recitationApi = const DjangoRecitationApi(),
     this.initialUsername = '',
     this.registrationSucceeded = false,
   });
@@ -316,6 +321,7 @@ class AuthScreen extends StatefulWidget {
   final ReviewApi reviewApi;
   final ScholarApi scholarApi;
   final AiTutorApi aiTutorApi;
+  final RecitationApi recitationApi;
   final String initialUsername;
   final bool registrationSucceeded;
 
@@ -404,6 +410,7 @@ class _AuthScreenState extends State<AuthScreen> {
         final reviewApi = widget.reviewApi;
         final scholarApi = widget.scholarApi;
         final aiTutorApi = widget.aiTutorApi;
+        final recitationApi = widget.recitationApi;
         Navigator.of(context).pushAndRemoveUntil<void>(
           MaterialPageRoute(builder: (_) => AuthScreen(
             api: api,
@@ -412,6 +419,7 @@ class _AuthScreenState extends State<AuthScreen> {
             reviewApi: reviewApi,
             scholarApi: scholarApi,
             aiTutorApi: aiTutorApi,
+            recitationApi: recitationApi,
             initialUsername: account.username,
             registrationSucceeded: true,
           )),
@@ -429,6 +437,7 @@ class _AuthScreenState extends State<AuthScreen> {
         final reviewApi = widget.reviewApi;
         final scholarApi = widget.scholarApi;
         final aiTutorApi = widget.aiTutorApi;
+        final recitationApi = widget.recitationApi;
         Navigator.of(context).pushAndRemoveUntil<void>(
           MaterialPageRoute(builder: (_) => AccountScreen(
             api: api,
@@ -437,8 +446,9 @@ class _AuthScreenState extends State<AuthScreen> {
             reviewApi: reviewApi,
             scholarApi: scholarApi,
             aiTutorApi: aiTutorApi,
+            recitationApi: recitationApi,
             session: session,
-            signedOutBuilder: (_) => WelcomeScreen(api: api, learningApi: learningApi, messagingApi: messagingApi, reviewApi: reviewApi, scholarApi: scholarApi, aiTutorApi: aiTutorApi),
+            signedOutBuilder: (_) => WelcomeScreen(api: api, learningApi: learningApi, messagingApi: messagingApi, reviewApi: reviewApi, scholarApi: scholarApi, aiTutorApi: aiTutorApi, recitationApi: recitationApi),
           )),
           (_) => false,
         );

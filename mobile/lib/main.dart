@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'ai_tutor/ai_tutor_api.dart';
+import 'recitation/recitation_api.dart';
 import 'auth/auth_api.dart';
 import 'learning/learning_api.dart';
 import 'messaging/messaging_api.dart';
@@ -22,6 +23,7 @@ class QuranConnectApp extends StatelessWidget {
     this.reviewApi = const DjangoReviewApi(),
     this.scholarApi = const DjangoScholarApi(),
     this.aiTutorApi = const DjangoAiTutorApi(),
+    this.recitationApi = const DjangoRecitationApi(),
   });
 
   final AuthApi api;
@@ -30,6 +32,7 @@ class QuranConnectApp extends StatelessWidget {
   final ReviewApi reviewApi;
   final ScholarApi scholarApi;
   final AiTutorApi aiTutorApi;
+  final RecitationApi recitationApi;
 
   @override
   Widget build(BuildContext context) {
@@ -37,7 +40,7 @@ class QuranConnectApp extends StatelessWidget {
       title: 'QuranConnect',
       debugShowCheckedModeBanner: false,
       theme: buildQuranTheme(),
-      home: WelcomeScreen(api: api, learningApi: learningApi, messagingApi: messagingApi, reviewApi: reviewApi, scholarApi: scholarApi, aiTutorApi: aiTutorApi),
+      home: WelcomeScreen(api: api, learningApi: learningApi, messagingApi: messagingApi, reviewApi: reviewApi, scholarApi: scholarApi, aiTutorApi: aiTutorApi, recitationApi: recitationApi),
     );
   }
 }
