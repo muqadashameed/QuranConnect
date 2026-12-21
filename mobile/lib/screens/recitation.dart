@@ -361,11 +361,17 @@ class _Panel extends StatelessWidget {
   final List<Widget> children;
   final bool tint;
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(color: tint ? quranTint : Colors.white,
-      border: Border.all(color: const Color(0xFFD8E4E7)), borderRadius: BorderRadius.circular(18)),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+  Widget build(BuildContext context) => Material(
+    color: tint ? quranTint : Colors.white,
+    shape: RoundedRectangleBorder(
+      side: const BorderSide(color: Color(0xFFD8E4E7)),
+      borderRadius: BorderRadius.circular(18),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+    ),
   );
 }
 
