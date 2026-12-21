@@ -19,7 +19,7 @@ class FakeReviewApi implements ReviewApi {
   final pages = <int, ReceivedReviewPage>{};
 
   ScholarRatingSummary get summary => ScholarRatingSummary(
-    averageRating: saved == null ? null : saved!.rating.toStringAsFixed(2),
+    averageRating: saved?.rating.toStringAsFixed(2),
     reviewCount: saved == null ? 0 : 1,
   );
 
@@ -65,7 +65,7 @@ class FakeReviewApi implements ReviewApi {
     requestedPages.add(page);
     if (getError != null) throw getError!;
     return pages[page] ?? ReceivedReviewPage(
-      reviews: [if (saved != null) saved!], ratingSummary: summary,
+      reviews: [?saved], ratingSummary: summary,
       count: summary.reviewCount, hasNext: false,
     );
   }
