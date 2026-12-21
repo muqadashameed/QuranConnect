@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../ai_tutor/ai_tutor_api.dart';
 import '../auth/auth_api.dart';
 import '../learning/learning_api.dart';
 import '../messaging/messaging_api.dart';
@@ -64,6 +65,7 @@ class WelcomeScreen extends StatelessWidget {
     this.messagingApi = const DjangoMessagingApi(),
     this.reviewApi = const DjangoReviewApi(),
     this.scholarApi = const DjangoScholarApi(),
+    this.aiTutorApi = const DjangoAiTutorApi(),
   });
 
   final AuthApi api;
@@ -71,6 +73,7 @@ class WelcomeScreen extends StatelessWidget {
   final MessagingApi messagingApi;
   final ReviewApi reviewApi;
   final ScholarApi scholarApi;
+  final AiTutorApi aiTutorApi;
 
   @override
   Widget build(BuildContext context) {
@@ -145,13 +148,13 @@ class WelcomeScreen extends StatelessWidget {
         const SizedBox(height: 32),
         FilledButton(
           key: const Key('welcome-create'),
-          onPressed: () => _open(context, RoleSelectionScreen(api: api, learningApi: learningApi, messagingApi: messagingApi, reviewApi: reviewApi, scholarApi: scholarApi)),
+          onPressed: () => _open(context, RoleSelectionScreen(api: api, learningApi: learningApi, messagingApi: messagingApi, reviewApi: reviewApi, scholarApi: scholarApi, aiTutorApi: aiTutorApi)),
           child: const Text('Create an account'),
         ),
         const SizedBox(height: 12),
         OutlinedButton(
           key: const Key('welcome-signin'),
-          onPressed: () => _open(context, AuthScreen(api: api, learningApi: learningApi, messagingApi: messagingApi, reviewApi: reviewApi, scholarApi: scholarApi)),
+          onPressed: () => _open(context, AuthScreen(api: api, learningApi: learningApi, messagingApi: messagingApi, reviewApi: reviewApi, scholarApi: scholarApi, aiTutorApi: aiTutorApi)),
           child: const Text('Sign in'),
         ),
       ],
@@ -160,13 +163,14 @@ class WelcomeScreen extends StatelessWidget {
 }
 
 class RoleSelectionScreen extends StatefulWidget {
-  const RoleSelectionScreen({super.key, required this.api, required this.learningApi, this.messagingApi = const DjangoMessagingApi(), this.reviewApi = const DjangoReviewApi(), this.scholarApi = const DjangoScholarApi()});
+  const RoleSelectionScreen({super.key, required this.api, required this.learningApi, this.messagingApi = const DjangoMessagingApi(), this.reviewApi = const DjangoReviewApi(), this.scholarApi = const DjangoScholarApi(), this.aiTutorApi = const DjangoAiTutorApi()});
 
   final AuthApi api;
   final LearningApi learningApi;
   final MessagingApi messagingApi;
   final ReviewApi reviewApi;
   final ScholarApi scholarApi;
+  final AiTutorApi aiTutorApi;
 
   @override
   State<RoleSelectionScreen> createState() => _RoleSelectionScreenState();
@@ -209,7 +213,7 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen> {
           key: const Key('role-continue'),
           onPressed: _selected == null
               ? null
-              : () => _open(context, AuthScreen(role: _selected!, api: widget.api, learningApi: widget.learningApi, messagingApi: widget.messagingApi, reviewApi: widget.reviewApi, scholarApi: widget.scholarApi)),
+              : () => _open(context, AuthScreen(role: _selected!, api: widget.api, learningApi: widget.learningApi, messagingApi: widget.messagingApi, reviewApi: widget.reviewApi, scholarApi: widget.scholarApi, aiTutorApi: widget.aiTutorApi)),
           child: const Text('Continue'),
         ),
       ],
@@ -301,6 +305,7 @@ class AuthScreen extends StatefulWidget {
     this.messagingApi = const DjangoMessagingApi(),
     this.reviewApi = const DjangoReviewApi(),
     this.scholarApi = const DjangoScholarApi(),
+    this.aiTutorApi = const DjangoAiTutorApi(),
     this.initialUsername = '',
     this.registrationSucceeded = false,
   });
@@ -310,6 +315,7 @@ class AuthScreen extends StatefulWidget {
   final MessagingApi messagingApi;
   final ReviewApi reviewApi;
   final ScholarApi scholarApi;
+  final AiTutorApi aiTutorApi;
   final String initialUsername;
   final bool registrationSucceeded;
 
@@ -397,6 +403,7 @@ class _AuthScreenState extends State<AuthScreen> {
         final messagingApi = widget.messagingApi;
         final reviewApi = widget.reviewApi;
         final scholarApi = widget.scholarApi;
+        final aiTutorApi = widget.aiTutorApi;
         Navigator.of(context).pushAndRemoveUntil<void>(
           MaterialPageRoute(builder: (_) => AuthScreen(
             api: api,
@@ -404,6 +411,7 @@ class _AuthScreenState extends State<AuthScreen> {
             messagingApi: messagingApi,
             reviewApi: reviewApi,
             scholarApi: scholarApi,
+            aiTutorApi: aiTutorApi,
             initialUsername: account.username,
             registrationSucceeded: true,
           )),
@@ -420,6 +428,7 @@ class _AuthScreenState extends State<AuthScreen> {
         final messagingApi = widget.messagingApi;
         final reviewApi = widget.reviewApi;
         final scholarApi = widget.scholarApi;
+        final aiTutorApi = widget.aiTutorApi;
         Navigator.of(context).pushAndRemoveUntil<void>(
           MaterialPageRoute(builder: (_) => AccountScreen(
             api: api,
@@ -427,8 +436,9 @@ class _AuthScreenState extends State<AuthScreen> {
             messagingApi: messagingApi,
             reviewApi: reviewApi,
             scholarApi: scholarApi,
+            aiTutorApi: aiTutorApi,
             session: session,
-            signedOutBuilder: (_) => WelcomeScreen(api: api, learningApi: learningApi, messagingApi: messagingApi, reviewApi: reviewApi, scholarApi: scholarApi),
+            signedOutBuilder: (_) => WelcomeScreen(api: api, learningApi: learningApi, messagingApi: messagingApi, reviewApi: reviewApi, scholarApi: scholarApi, aiTutorApi: aiTutorApi),
           )),
           (_) => false,
         );

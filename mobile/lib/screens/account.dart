@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../ai_tutor/ai_tutor_api.dart';
 import '../auth/auth_api.dart';
 import '../learning/learning_api.dart';
 import '../messaging/messaging_api.dart';
 import '../reviews/review_api.dart';
 import '../scholars/scholar_api.dart';
+import 'ai_tutor.dart';
 import 'scholars.dart';
 import 'reviews.dart';
 import 'messaging.dart';
@@ -32,6 +34,7 @@ class AccountScreen extends StatefulWidget {
     this.messagingApi = const DjangoMessagingApi(),
     this.reviewApi = const DjangoReviewApi(),
     this.scholarApi = const DjangoScholarApi(),
+    this.aiTutorApi = const DjangoAiTutorApi(),
   });
 
   final AuthApi api;
@@ -43,6 +46,7 @@ class AccountScreen extends StatefulWidget {
   final MessagingApi messagingApi;
   final ReviewApi reviewApi;
   final ScholarApi scholarApi;
+  final AiTutorApi aiTutorApi;
 
   @override
   State<AccountScreen> createState() => _AccountScreenState();
@@ -335,6 +339,13 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
     if (browseRequests == true && mounted && !_leaving) _selectTab(1);
   }
 
+  void _openAiTutor() {
+    if (_leaving || _account.role != 'student') return;
+    Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => AiTutorScreen(
+      api: widget.aiTutorApi, token: widget.session.token, onUnauthorized: _leave,
+    )));
+  }
+
   void _openModule(String title, String description) {
     Navigator.of(context).push<void>(
       MaterialPageRoute(builder: (_) => Scaffold(
@@ -387,6 +398,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
               account: _account,
               openRequests: () => _selectTab(1),
               openScholars: () => _openScholars(),
+              openAiTutor: _openAiTutor,
               openWallet: _openWallet,
               openModule: _openModule,
             ),

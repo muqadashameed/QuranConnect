@@ -11,6 +11,7 @@ class StudentDashboard extends StatelessWidget {
     required this.account,
     required this.openRequests,
     this.openScholars,
+    this.openAiTutor,
     required this.openWallet,
     required this.openModule,
   });
@@ -18,6 +19,7 @@ class StudentDashboard extends StatelessWidget {
   final Account account;
   final VoidCallback openRequests;
   final VoidCallback? openScholars;
+  final VoidCallback? openAiTutor;
   final VoidCallback openWallet;
   final OpenModule openModule;
 
@@ -57,7 +59,7 @@ class StudentDashboard extends StatelessWidget {
           icon: Icons.chat_bubble_outline,
           title: 'AI Quran tutor',
           description: 'Ask questions and explore Quranic knowledge.',
-          onTap: () => openModule(
+          onTap: openAiTutor ?? () => openModule(
             'AI Quran tutor',
             'The QuranConnect AI tutor service has not been connected to the mobile app yet.',
           ),
