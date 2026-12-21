@@ -165,12 +165,17 @@ def complete_lesson(student, job_id):
         user=student, type="completion", title="Lesson completed",
         body=f'You confirmed "{job.title}". Simulated USD {amount:.2f} was released to your scholar.',
     )
+    project_alert = Notification.objects.create(
+        user=teacher, type="completion", title="Project completed",
+        body=f'The student confirmed completion of "{job.title}".',
+    )
     scholar_alert = Notification.objects.create(
-        user=teacher, type="completion", title="Lesson payment released",
-        body=f'The student confirmed "{job.title}". Simulated USD {amount:.2f} is now available in your wallet.',
+        user=teacher, type="completion", title="Payment received",
+        body=f'Simulated USD {amount:.2f} for "{job.title}" is now available in your wallet.',
     )
     receipt = MobileLessonCompletion.objects.create(
         job=job, escrow=escrow, credit=credit,
         student_notification=student_alert, scholar_notification=scholar_alert,
+        scholar_project_notification=project_alert,
     )
     return _result(student, job, escrow, teacher, receipt)

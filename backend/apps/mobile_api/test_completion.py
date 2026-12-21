@@ -1,11 +1,14 @@
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
+from importlib import import_module
+from types import SimpleNamespace
 from threading import Barrier
 from unittest.mock import patch
 from uuid import uuid4
 
+from django.apps import apps
 from django.contrib.auth import get_user_model
-from django.db import close_old_connections, connections
+from django.db import close_old_connections, connection, connections
 from django.test import override_settings
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient, APITestCase, APITransactionTestCase
@@ -97,9 +100,15 @@ class CompletionFixture:
             WalletTransaction.objects.filter(wallet__user=self.scholar, transaction_type="credit").count(),
             1,
         )
-        self.assertEqual(Notification.objects.filter(type="completion").count(), 2)
+        self.assertEqual(Notification.objects.filter(type="completion").count(), 3)
         self.assertEqual(receipt.student_notification.user_id, self.student.pk)
         self.assertEqual(receipt.scholar_notification.user_id, self.scholar.pk)
+        self.assertEqual(receipt.scholar_notification.title, "Payment received")
+        self.assertEqual(receipt.scholar_project_notification.user_id, self.scholar.pk)
+        self.assertEqual(receipt.scholar_project_notification.title, "Project completed")
+        self.assertIn(self.job.title, receipt.scholar_notification.body)
+        self.assertIn(self.job.title, receipt.scholar_project_notification.body)
+        self.assertIn("15.25", receipt.scholar_notification.body)
         return receipt
 
 
@@ -265,11 +274,11 @@ class LessonCompletionTests(CompletionFixture, APITestCase):
             self.assertEqual(self.complete().status_code, 403)
         self.assert_no_release()
 
-    def test_failure_creating_second_alert_rolls_back_every_write(self):
+    def test_failure_creating_payment_alert_rolls_back_every_write(self):
         original_create = Notification.objects.create
 
         def fail_scholar_alert(**kwargs):
-            if kwargs["user"] == self.scholar:
+            if kwargs["title"] == "Payment received":
                 raise RuntimeError("simulated notification failure")
             return original_create(**kwargs)
 
@@ -286,11 +295,81 @@ class LessonCompletionTests(CompletionFixture, APITestCase):
             self.authorize(recipient)
             response = self.client.get(NOTIFICATIONS)
             alerts = [alert for alert in response.data["results"] if alert["type"] == "completion"]
-            self.assertEqual(len(alerts), 1)
-            self.assertEqual(alerts[0]["request_id"], self.job.pk)
-            self.assertFalse(alerts[0]["is_read"])
+            expected_titles = (
+                ["Lesson completed"] if recipient == self.student
+                else ["Project completed", "Payment received"]
+            )
+            self.assertCountEqual([alert["title"] for alert in alerts], expected_titles)
+            for alert in alerts:
+                self.assertEqual(alert["request_id"], self.job.pk)
+                self.assertFalse(alert["is_read"])
         self.authorize(self.other_student)
         self.assertEqual(self.client.get(NOTIFICATIONS).data["results"], [])
+
+    def test_wallet_history_titles_preserve_original_audit_references(self):
+        debit = WalletTransaction.objects.get(wallet=self.student_wallet)
+        self.assertEqual(debit.note, f"Escrow reserved for request #{self.job.pk}")
+        student_history = self.client.get(WALLET + "transactions/").data["results"]
+        self.assertEqual(student_history[0]["note"], "Escrow reserved for Learn Tajweed")
+        self.assertEqual(self.complete().status_code, 200)
+        receipt = self.assert_completed_once()
+        self.assertEqual(receipt.credit.note, f"Escrow released for request #{self.job.pk}")
+        self.authorize(self.scholar)
+        scholar_history = self.client.get(WALLET + "transactions/").data["results"]
+        self.assertEqual(scholar_history[0]["note"], "Escrow released for Learn Tajweed")
+        self.assertEqual(scholar_history[0]["amount"], "15.25")
+        self.authorize(self.other_scholar)
+        self.assertEqual(self.client.get(WALLET + "transactions/").data["results"], [])
+        debit.refresh_from_db()
+        self.assertEqual(debit.note, f"Escrow reserved for request #{self.job.pk}")
+
+    def test_scholar_alerts_have_independent_read_status(self):
+        self.assertEqual(self.complete().status_code, 200)
+        receipt = self.assert_completed_once()
+        self.authorize(self.scholar)
+        project_id = receipt.scholar_project_notification_id
+        payment_id = receipt.scholar_notification_id
+        self.assertEqual(self.client.post(f"{NOTIFICATIONS}{project_id}/read/").status_code, 204)
+        receipt.scholar_project_notification.refresh_from_db()
+        receipt.scholar_notification.refresh_from_db()
+        self.assertTrue(receipt.scholar_project_notification.is_read)
+        self.assertFalse(receipt.scholar_notification.is_read)
+        self.authorize(self.other_scholar)
+        self.assertEqual(self.client.post(f"{NOTIFICATIONS}{payment_id}/read/").status_code, 404)
+
+    def test_legacy_completion_alert_upgrade_is_idempotent_without_wallet_changes(self):
+        self.assertEqual(self.complete().status_code, 200)
+        receipt = self.assert_completed_once()
+        # Recreate the pre-migration state, using a genuine completion receipt.
+        receipt.scholar_project_notification.delete()
+        receipt.scholar_notification.title = "Lesson payment released"
+        receipt.scholar_notification.is_read = True
+        receipt.scholar_notification.save(update_fields=["title", "is_read"])
+        original_payment_id = receipt.scholar_notification_id
+        original_payment_time = receipt.scholar_notification.created_at
+        migration = import_module("apps.mobile_api.migrations.0005_split_legacy_completion_alerts")
+        editor = SimpleNamespace(connection=connection)
+        migration.split_legacy_alerts(apps, editor)
+        migration.split_legacy_alerts(apps, editor)
+        receipt = self.assert_completed_once()
+        self.assertEqual(receipt.scholar_notification_id, original_payment_id)
+        self.assertEqual(receipt.scholar_notification.created_at, original_payment_time)
+        self.assertTrue(receipt.scholar_notification.is_read)
+        self.assertFalse(receipt.scholar_project_notification.is_read)
+        self.assertEqual(receipt.scholar_project_notification.created_at, receipt.completed_at)
+
+    def test_legacy_upgrade_skips_a_deleted_payment_alert(self):
+        self.assertEqual(self.complete().status_code, 200)
+        receipt = self.assert_completed_once()
+        receipt.scholar_project_notification.delete()
+        receipt.scholar_notification.delete()
+        migration = import_module("apps.mobile_api.migrations.0005_split_legacy_completion_alerts")
+        migration.split_legacy_alerts(apps, SimpleNamespace(connection=connection))
+        receipt.refresh_from_db()
+        self.assertIsNone(receipt.scholar_project_notification_id)
+        self.assertIsNone(receipt.scholar_notification_id)
+        self.assertEqual(Notification.objects.filter(type="completion").count(), 1)
+        self.assertEqual(Wallet.objects.get(user=self.scholar).balance, Decimal("15.25"))
 
     def test_closing_request_preserves_chat_history_and_disables_new_messages(self):
         conversation = Conversation.objects.get(job=self.job)

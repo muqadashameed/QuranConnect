@@ -168,6 +168,23 @@ class WalletTests(APITestCase):
         self.assertEqual([item["id"] for item in second.data["results"]], [ids[0]])
         self.assertIsNone(second.data["next"])
 
+    def test_history_does_not_resolve_other_students_titles_or_unlinked_credits(self):
+        escrow = self.create_escrow(self.other, self.other_scholar, "12.50", "released")
+        wallet = Wallet.objects.create(user=self.student)
+        debit = WalletTransaction.objects.create(
+            wallet=wallet, amount=Decimal("12.50"), transaction_type="debit",
+            note=f"Escrow reserved for request #{escrow.job_id}",
+        )
+        credit = WalletTransaction.objects.create(
+            wallet=wallet, amount=Decimal("12.50"), transaction_type="credit",
+            note=f"Escrow released for request #{escrow.job_id}",
+        )
+        self.authorize(self.student)
+        history = self.client.get(HISTORY).data["results"]
+        self.assertEqual({entry["id"]: entry["note"] for entry in history}, {
+            debit.pk: "Escrow reserved", credit.pk: "Escrow released",
+        })
+
     def test_student_and_scholar_see_only_own_active_escrow_total(self):
         self.create_escrow(self.student, self.scholar, "12.50", "held")
         self.create_escrow(self.student, self.scholar, "2.50", "frozen")

@@ -61,8 +61,13 @@ class MobileLessonCompletion(models.Model):
         "notifications.Notification", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="mobile_student_completion",
     )
+    # The original scholar notification is the payment receipt.
     scholar_notification = models.OneToOneField(
         "notifications.Notification", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="mobile_scholar_completion",
+    )
+    scholar_project_notification = models.OneToOneField(
+        "notifications.Notification", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="mobile_scholar_project_completion",
     )
     completed_at = models.DateTimeField(auto_now_add=True)

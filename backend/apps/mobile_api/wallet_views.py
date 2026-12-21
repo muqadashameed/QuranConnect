@@ -5,7 +5,9 @@ from apps.payments.models import WalletTransaction
 
 from .learning_views import LearningRequestPagination
 from .views import PrivateAPIView
-from .wallet_serializers import TestDepositSerializer, WalletTransactionSerializer
+from .wallet_serializers import (
+    TestDepositSerializer, WalletTransactionSerializer, transaction_display_notes,
+)
 from .wallet_service import add_test_funds, wallet_summary
 
 
@@ -22,7 +24,10 @@ class WalletTransactionListView(PrivateAPIView):
         paginator = LearningRequestPagination()
         page = paginator.paginate_queryset(entries, request, view=self)
         return paginator.get_paginated_response(
-            WalletTransactionSerializer(page, many=True).data,
+            WalletTransactionSerializer(
+                page, many=True,
+                context={"display_notes": transaction_display_notes(page, request.user)},
+            ).data,
         )
 
 

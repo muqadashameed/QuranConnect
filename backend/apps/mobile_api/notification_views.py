@@ -26,6 +26,7 @@ class NotificationSerializer(serializers.ModelSerializer):
             receipt = (
                 getattr(obj, "mobile_student_completion", None)
                 or getattr(obj, "mobile_scholar_completion", None)
+                or getattr(obj, "mobile_scholar_project_completion", None)
             )
             if receipt is None:
                 return None
@@ -40,7 +41,10 @@ class NotificationSerializer(serializers.ModelSerializer):
                 return None
             if (
                 (receipt.student_notification_id == obj.pk and job.student_id == obj.user_id)
-                or (receipt.scholar_notification_id == obj.pk and job.awarded_teacher_id == obj.user_id)
+                or (
+                    obj.pk in (receipt.scholar_notification_id, receipt.scholar_project_notification_id)
+                    and job.awarded_teacher_id == obj.user_id
+                )
             ):
                 return job.pk
             return None
@@ -80,6 +84,7 @@ class NotificationListView(PrivateAPIView):
             "proposal__job",
             "mobile_student_completion__job", "mobile_student_completion__escrow",
             "mobile_scholar_completion__job", "mobile_scholar_completion__escrow",
+            "mobile_scholar_project_completion__job", "mobile_scholar_project_completion__escrow",
             "mobile_message_request__message__conversation__job",
             "mobile_message_request__message__conversation__student",
             "mobile_message_request__message__conversation__teacher",
