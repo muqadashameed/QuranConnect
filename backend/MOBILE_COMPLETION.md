@@ -28,8 +28,12 @@ completion receipt. The scholar's available balance increases by the reserved
 amount, both held balances decrease, and the student's available balance is
 unchanged. The original award debit remains the sole student charge.
 
-The job and escrow states change to Closed and released. Both participants
-receive an unread completion notification with a recipient-scoped request link.
+The job and escrow states change to Closed and released. The student receives
+a Lesson completed notification. The scholar receives two distinct unread
+notifications: Project completed and Payment received. Each independently
+readable notification links to the recipient's completion receipt. Both
+scholar alerts identify the learning project, and the payment alert includes
+the exact simulated USD amount.
 The existing conversation remains readable but cannot accept new messages.
 
 ## Integrity and restrictions
@@ -57,7 +61,19 @@ python manage.py test apps.mobile_api.test_completion --settings=config.mobile_d
 python manage.py test apps.mobile_api --settings=config.mobile_dev_settings
 ```
 
-The two migrations add the notification type and the completion receipt table.
-They do not modify old wallet balances or backfill completed lessons. Tests
+The completion migrations add the notification type and the receipt table.
+The follow-up migrations add a separate scholar project alert and upgrade
+intact older mobile receipts: rename the original payment alert, preserve its
+read status, and add the missing project-completed alert with the original
+completion timestamp. Deleted or inconsistent alerts are not recreated.
+This forward-only data migration does not create credits, modify wallet
+balances, or infer new completion receipts from historical escrow records.
+
+The wallet transaction history now resolves project titles from the owning
+student's matched reservation or scholar's verified completion receipt.
+Existing stored ledger notes and internal request IDs are deliberately
+unchanged, since the completion endpoint verifies the original debit using
+that reference. If an owned record cannot be confidently matched, history
+uses a generic escrow label rather than exposing another user's project. Tests
 include a PostgreSQL concurrent-confirmation check, using the separate Django
-test database. Flutter completion controls are a separate milestone.
+test database. The existing Flutter wallet and notification screens render these server-provided labels without additional dependencies.

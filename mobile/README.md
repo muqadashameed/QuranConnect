@@ -201,9 +201,9 @@ proposal rate or charges the student again; the backend is authoritative.
    show the request as Closed. The linked conversation becomes read-only.
 5. Reopen the student wallet: the available balance is unchanged from
    after acceptance, and the held balance decreases by the released amount.
-6. Sign in as the awarded scholar. Open the completion notification or
+6. Sign in as the awarded scholar. Open either of the **Project completed** and **Payment received** notifications, or
    **Home > My proposals > View lesson status**. Check the released receipt,
-   available earnings, pending escrow and single wallet credit. Scholars
+   available earnings, pending escrow and single wallet credit. Wallet history identifies the learning project by title rather than a request number. Scholars
    cannot confirm completion themselves.
 7. Refresh/reopen the receipt and verify no duplicate credit. A failed or
    uncertain confirmation triggers a fresh status request. If that refresh
@@ -212,3 +212,13 @@ proposal rate or charges the student again; the backend is authoritative.
 
 These are simulated balances, not real payment processing. Refunds, disputes,
 withdrawals and production payment integration remain separate work.
+
+### Completion notification and wallet labels
+
+Apply mobile_api migrations 0004 and 0005 before restarting the backend.
+For valid older completions, the existing scholar payment alert is renamed
+and the separate project-completed alert is added without releasing funds
+again. After signing in as the scholar, refresh Wallet and Notifications to
+check both alerts and the project-named transaction. Both alerts link to the
+same lesson receipt but have independent unread status. All amounts remain
+simulated; these are in-app notifications, not device push notifications.
