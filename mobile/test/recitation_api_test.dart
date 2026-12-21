@@ -55,6 +55,33 @@ void main() {
     expect(result.words.last.match, WordMatch.wrong);
   });
 
+  for (final format in [RecitationFormat.mp3, RecitationFormat.m4a]) {
+    test('Multipart upload preserves ${format.extension} format and encoded bytes', () async {
+      final audio = Uint8List.fromList([1, 2, 3, 4, 5]);
+      final api = DjangoRecitationApi(baseUrl: base, byteTransport: (method, uri, headers, bytes) async {
+        final boundary = headers['Content-Type']!.split('boundary=').last;
+        final prefix = [
+          '--$boundary\r\nContent-Disposition: form-data; name="surah"\r\n\r\n1\r\n',
+          '--$boundary\r\nContent-Disposition: form-data; name="ayah"\r\n\r\n1\r\n',
+          '--$boundary\r\nContent-Disposition: form-data; name="consent"\r\n\r\ntrue\r\n',
+          '--$boundary\r\nContent-Disposition: form-data; name="audio_file"; filename="recitation.${format.extension}"\r\n'
+            'Content-Type: ${format.mimeType}\r\n\r\n',
+        ].join();
+        expect(bytes, [...utf8.encode(prefix), ...audio, ...utf8.encode('\r\n--$boundary--\r\n')]);
+        return AuthResponse(200, jsonEncode(resultJson()));
+      });
+      await api.analyze('session', verseFixture, audio, consent: true, format: format);
+    });
+  }
+
+  test('Imported formats recognize case-insensitive extensions', () {
+    expect(RecitationFormat.fromExtension('MP3'), RecitationFormat.mp3);
+    expect(RecitationFormat.fromExtension('M4A'), RecitationFormat.m4a);
+    expect(RecitationFormat.fromExtension('WAV'), RecitationFormat.wav);
+    expect(RecitationFormat.fromExtension('ogg'), isNull);
+    expect(RecitationFormat.fromExtension(null), isNull);
+  });
+
   test('Invalid selectors, missing consent and invalid audio never reach transport', () async {
     final api = DjangoRecitationApi(baseUrl: base,
       transport: (_, _, _, _) async => fail('Unexpected verse call'),

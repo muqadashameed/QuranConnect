@@ -22,6 +22,7 @@ class FakeRecitationApi implements RecitationApi {
   int loads = 0, uploads = 0;
   bool? lastConsent;
   Uint8List? lastBytes;
+  RecitationFormat? lastFormat;
   AuthException? loadError, uploadError;
   RecitationResult result = resultFixture;
   Completer<RecitationResult>? gate;
@@ -36,11 +37,12 @@ class FakeRecitationApi implements RecitationApi {
   }
   @override
   Future<RecitationResult> analyze(String token, RecitationVerse verse,
-      Uint8List wavBytes, {required bool consent}) async {
+      Uint8List audioBytes, {required bool consent, RecitationFormat format = RecitationFormat.wav}) async {
     uploads++;
     lastToken = token;
     lastConsent = consent;
-    lastBytes = wavBytes;
+    lastBytes = audioBytes;
+    lastFormat = format;
     if (uploadError case final error?) throw error;
     final pending = gate;
     return pending == null ? result : await pending.future;
@@ -52,6 +54,7 @@ class FakeRecitationAudio implements RecitationAudio {
   int starts = 0, stops = 0, plays = 0, playbackStops = 0, discards = 0, disposals = 0;
   AuthException? startError, importError;
   Uint8List? importedBytes;
+  RecitationFormat importedFormat = RecitationFormat.wav;
   int imports = 0;
   void Function()? completePlayback;
   @override
@@ -65,10 +68,11 @@ class FakeRecitationAudio implements RecitationAudio {
     return bytes;
   }
   @override
-  Future<Uint8List?> importRecording() async {
+  Future<RecitationClip?> importRecording() async {
     imports++;
     if (importError case final error?) throw error;
-    return importedBytes;
+    final bytes = importedBytes;
+    return bytes == null ? null : RecitationClip(bytes, importedFormat);
   }
   @override
   Future<void> play(void Function() onComplete) async {

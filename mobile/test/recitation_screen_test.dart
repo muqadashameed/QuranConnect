@@ -88,6 +88,7 @@ void main() {
     await tap(tester, 'recitation-analyze');
     expect(api.uploads, 1);
     expect(api.lastBytes, same(audio.bytes));
+    expect(api.lastFormat, RecitationFormat.wav);
     expect(api.lastConsent, isTrue);
     await tap(tester, 'recitation-discard');
     expect(audio.discards, 1);
@@ -95,6 +96,31 @@ void main() {
     expect(key('recitation-import'), findsOneWidget);
     expect(key('recitation-consent'), findsNothing);
   });
+
+  for (final format in [RecitationFormat.mp3, RecitationFormat.m4a]) {
+    testWidgets('Imported ${format.extension} is sent only after consent', (tester) async {
+      final api = FakeRecitationApi();
+      final audio = FakeRecitationAudio()..importedFormat = format;
+      audio.importedBytes = audio.bytes;
+      await openRecitation(tester, api, audio);
+      await tap(tester, 'recitation-load');
+      await tap(tester, 'recitation-import');
+      expect(api.uploads, 0);
+      expect(analyzeEnabled(tester), isFalse);
+      await tap(tester, 'recitation-consent');
+      await tap(tester, 'recitation-analyze');
+      expect(api.lastFormat, format);
+      expect(api.lastBytes, same(audio.bytes));
+      expect(api.lastConsent, isTrue);
+      await tap(tester, 'recitation-discard');
+      await tap(tester, 'recitation-record');
+      await tester.pump(const Duration(seconds: 2));
+      await tap(tester, 'recitation-stop');
+      await tap(tester, 'recitation-consent');
+      await tap(tester, 'recitation-analyze');
+      expect(api.lastFormat, RecitationFormat.wav);
+    });
+  }
 
   testWidgets('Cancelling import does not create a recording or upload audio', (tester) async {
     final api = FakeRecitationApi();

@@ -6,6 +6,29 @@ import '../api/json_api_client.dart';
 
 const maxRecitationBytes = 6 * 1024 * 1024;
 
+enum RecitationFormat {
+  wav('wav', 'audio/wav'),
+  mp3('mp3', 'audio/mpeg'),
+  m4a('m4a', 'audio/mp4');
+
+  const RecitationFormat(this.extension, this.mimeType);
+  final String extension, mimeType;
+
+  static RecitationFormat? fromExtension(String? extension) =>
+      switch (extension?.toLowerCase()) {
+        'wav' => wav,
+        'mp3' => mp3,
+        'm4a' => m4a,
+        _ => null,
+      };
+}
+
+class RecitationClip {
+  const RecitationClip(this.bytes, this.format);
+  final Uint8List bytes;
+  final RecitationFormat format;
+}
+
 class RecitationVerse {
   const RecitationVerse({required this.surah, required this.ayah,
     required this.reference, required this.arabic, required this.excerpt});
@@ -86,7 +109,7 @@ class RecitationResult {
 abstract interface class RecitationApi {
   Future<RecitationVerse> getVerse(String token, int surah, int ayah);
   Future<RecitationResult> analyze(String token, RecitationVerse verse,
-    Uint8List wavBytes, {required bool consent});
+    Uint8List audioBytes, {required bool consent, RecitationFormat format = RecitationFormat.wav});
 }
 
 class DjangoRecitationApi implements RecitationApi {
@@ -136,13 +159,14 @@ class DjangoRecitationApi implements RecitationApi {
 
   @override
   Future<RecitationResult> analyze(String token, RecitationVerse verse,
-      Uint8List wavBytes, {required bool consent}) async {
+      Uint8List audioBytes, {required bool consent, RecitationFormat format = RecitationFormat.wav}) async {
     _validateSelector(verse.surah, verse.ayah);
     if (!consent) {
       throw const AuthException('Consent is required before uploading your recording.');
     }
-    if (wavBytes.length <= 44 || wavBytes.length > maxRecitationBytes) {
-      throw const AuthException('Choose a non-empty WAV recording up to 6 MiB.');
+    if (audioBytes.isEmpty || audioBytes.length > maxRecitationBytes ||
+        (format == RecitationFormat.wav && audioBytes.length <= 44)) {
+      throw const AuthException('Choose a non-empty WAV, MP3 or M4A recording up to 6 MiB.');
     }
     final random = Random.secure();
     final suffix = List.generate(24, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
@@ -153,9 +177,9 @@ class DjangoRecitationApi implements RecitationApi {
     for (final field in fields.entries) {
       append('--$boundary\r\nContent-Disposition: form-data; name="${field.key}"\r\n\r\n${field.value}\r\n');
     }
-    append('--$boundary\r\nContent-Disposition: form-data; name="audio_file"; filename="recitation.wav"\r\n'
-      'Content-Type: audio/wav\r\n\r\n');
-    body.add(wavBytes);
+    append('--$boundary\r\nContent-Disposition: form-data; name="audio_file"; filename="recitation.${format.extension}"\r\n'
+      'Content-Type: ${format.mimeType}\r\n\r\n');
+    body.add(audioBytes);
     append('\r\n--$boundary--\r\n');
     final data = await _client.requestMultipart('../recitation/analyze/', token: token,
       boundary: boundary, bytes: body.takeBytes(), byteTransport: byteTransport, expectedStatus: 200);

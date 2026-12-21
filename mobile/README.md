@@ -352,17 +352,24 @@ and synthetic text rather than live audio.
 
 ### Importing an existing recitation
 
-After loading the exact verse, choose **Upload recording** to select an
-existing standard mono 16-bit PCM WAV file (8–48 kHz, 1–60 seconds, at
-most 6 MiB). MP3, M4A, stereo and compressed WAV are not supported by this
-import workflow. Choose a non-silent recording of the selected ayah only.
-No new dependencies or backend migrations are required.
+After loading the exact verse, choose **Upload recording** to select a
+WAV, MP3 or M4A file (1–60 seconds, at most 6 MiB). Standard WAV must be
+mono 16-bit PCM at 8–48 kHz. MP3 and M4A may be stereo: Django decodes
+them to mono PCM WAV before transcription. Install FFmpeg on the backend
+as described in [the recitation backend guide](../backend/MOBILE_RECITATION.md).
+No new Flutter dependencies or database migrations are required.
 
-The file picker reads a bounded local copy and validates the WAV before
-making preview or analysis available. Choosing a file does not contact
-Groq; listen locally and explicitly consent before analyzing. Discard the
-current clip before choosing another. Cancelling the picker changes
-nothing, and a rejected file can be replaced. The app removes its private
-copy on discard or normal exit; it never deletes the original source file.
-The platform file picker may maintain its own temporary cache.
-Test file selection, playback, rejection and cancellation on both platforms.
+The file picker reads a bounded local copy. WAV headers and duration are
+checked locally; MP3/M4A audio is decoded and validated by Django at
+analysis time, before the transcription provider receives audio. Local
+playback uses the device's supported audio decoders. Choosing a file does
+not contact Groq; listen locally and explicitly consent before analyzing.
+Discard the current clip before choosing another. Cancelling the picker
+changes nothing, and a rejected file can be replaced. The app removes its
+private copy on discard or normal exit; it never deletes the original
+source file. The platform file picker may maintain its own temporary cache.
+
+Test WAV, MP3 and M4A selection, playback, invalid and overlong files,
+cancellation, consent and analysis on both platforms. The backend requires
+FFmpeg for compressed imports; missing FFmpeg returns a recoverable
+service-unavailable error, without sending the audio to Groq.

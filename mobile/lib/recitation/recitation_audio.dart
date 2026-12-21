@@ -14,7 +14,7 @@ import 'recitation_api.dart';
 abstract interface class RecitationAudio {
   Future<void> start();
   Future<Uint8List> stop();
-  Future<Uint8List?> importRecording();
+  Future<RecitationClip?> importRecording();
   Future<void> play(void Function() onComplete);
   Future<void> stopPlayback();
   Future<void> discard();
@@ -29,6 +29,7 @@ class DeviceRecitationAudio implements RecitationAudio {
   StreamSubscription<void>? _completion;
   Directory? _directory;
   String? _path;
+  RecitationFormat _format = RecitationFormat.wav;
   bool _recording = false;
   bool _closed = false;
   Future<void> _pending = Future<void>.value();
@@ -54,6 +55,7 @@ class DeviceRecitationAudio implements RecitationAudio {
       } finally {
         _recording = false;
         _path = null;
+        _format = RecitationFormat.wav;
         final directory = _directory;
         if (directory != null) {
           if (await directory.exists()) await directory.delete(recursive: true);
@@ -109,40 +111,48 @@ class DeviceRecitationAudio implements RecitationAudio {
   });
 
   @override
-  Future<Uint8List?> importRecording() => _run(() async {
+  Future<RecitationClip?> importRecording() => _run(() async {
     if (_closed || _recording || _path != null) {
       throw const AuthException('Discard the current recording before importing another.');
     }
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
-      allowedExtensions: ['wav'],
+      allowedExtensions: ['wav', 'mp3', 'm4a'],
       allowMultiple: false,
       withData: false,
     );
     if (result == null || _closed) return null;
     final selected = result.files.single;
     final path = selected.path;
+    final format = RecitationFormat.fromExtension(selected.extension);
+    if (format == null) {
+      throw const AuthException('Choose a WAV, MP3 or M4A recording.');
+    }
     if (path == null || selected.size > maxRecitationBytes) {
-      throw const AuthException('Choose an accessible WAV file no larger than 6 MiB.');
+      throw const AuthException('Choose an accessible audio file no larger than 6 MiB.');
     }
     try {
       final buffer = BytesBuilder(copy: false);
       await for (final chunk in File(path).openRead()) {
         if (_closed) return null;
         if (buffer.length + chunk.length > maxRecitationBytes) {
-          throw const AuthException('Choose a WAV file no larger than 6 MiB.');
+          throw const AuthException('Choose an audio file no larger than 6 MiB.');
         }
         buffer.add(chunk);
       }
       final bytes = buffer.takeBytes();
-      validateImportedWav(bytes);
+      if (bytes.isEmpty) {
+        throw const AuthException('The recording is empty.');
+      }
+      if (format == RecitationFormat.wav) validateImportedWav(bytes);
       if (_closed) return null;
       final temp = await getTemporaryDirectory();
       _directory = await temp.createTemp('qc-recitation-');
-      final privatePath = '${_directory!.path}/recitation.wav';
+      final privatePath = '${_directory!.path}/recitation.${format.extension}';
       await File(privatePath).writeAsBytes(bytes);
       _path = privatePath;
-      return bytes;
+      _format = format;
+      return RecitationClip(bytes, format);
     } on IOException {
       await _clear();
       throw const AuthException('Could not read or save the selected recording.');
@@ -163,7 +173,7 @@ class DeviceRecitationAudio implements RecitationAudio {
     _completion = player.onPlayerComplete.listen((_) => onComplete(),
       onError: (Object _) => onComplete());
     try {
-      await player.play(DeviceFileSource(path, mimeType: 'audio/wav'));
+      await player.play(DeviceFileSource(path, mimeType: _format.mimeType));
     } catch (_) {
       await _completion?.cancel();
       _completion = null;

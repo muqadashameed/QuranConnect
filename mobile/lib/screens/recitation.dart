@@ -34,6 +34,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
   int _seconds = 0;
   bool _recording = false, _playing = false, _consent = false;
   bool _imported = false;
+  RecitationFormat _format = RecitationFormat.wav;
   bool _busy = false, _expired = false, _background = false;
   static const _limit = 55;
 
@@ -124,7 +125,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
   Future<void> _start() async {
     if (_locked || _recording || _playing || _verse == null) return;
     _begin();
-    setState(() { _bytes = null; _result = null; _consent = false; _seconds = 0; _imported = false; });
+    setState(() { _bytes = null; _result = null; _consent = false; _seconds = 0; _imported = false; _format = RecitationFormat.wav; });
     try {
       await _audio.start();
       if (!mounted) return;
@@ -168,10 +169,11 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
     if (_locked || _recording || _playing || _verse == null || _bytes != null) return;
     _begin();
     try {
-      final bytes = await _audio.importRecording();
-      if (mounted && bytes != null) {
+      final clip = await _audio.importRecording();
+      if (mounted && clip != null) {
         setState(() {
-          _bytes = bytes;
+          _bytes = clip.bytes;
+          _format = clip.format;
           _imported = true;
           _seconds = 0;
           _consent = false;
@@ -179,7 +181,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
         });
       }
     } catch (error) {
-      _handleError(error, 'Could not open the recording. Try another WAV file.');
+      _handleError(error, 'Could not open the recording. Try another WAV, MP3 or M4A file.');
     } finally {
       _finish();
     }
@@ -216,7 +218,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
     _begin();
     setState(() {
       _recording = false; _playing = false; _bytes = null;
-      _result = null; _consent = false; _seconds = 0; _imported = false;
+      _result = null; _consent = false; _seconds = 0; _imported = false; _format = RecitationFormat.wav;
       if (changeVerse) _verse = null;
     });
     try {
@@ -238,7 +240,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
     _begin();
     setState(() { _consent = false; _result = null; });
     try {
-      final result = await widget.api.analyze(widget.token, verse, bytes, consent: true);
+      final result = await widget.api.analyze(widget.token, verse, bytes, consent: true, format: _format);
       if (mounted) {
         setState(() => _result = result);
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -310,7 +312,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
                 const Text('Your recording', style: TextStyle(
                   fontSize: 19, fontWeight: FontWeight.w700, color: quranInk)),
                 const SizedBox(height: 8),
-                const Text('Record one verse (1–55 seconds), or choose an existing WAV file (1–60 seconds). Audio stays on your device until you choose to send it to Groq for transcription.',
+                const Text('Record one verse (1–55 seconds), or choose an existing audio file (1–60 seconds). Audio stays on your device until you choose to send it to Groq for transcription.',
                   style: TextStyle(color: quranMuted, height: 1.45)),
                 const SizedBox(height: 16),
                 Center(child: Icon(_recording ? Icons.mic : Icons.mic_none,
@@ -336,7 +338,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
                     onPressed: _locked ? null : _importRecording,
                     icon: const Icon(Icons.upload_file),
                     label: const Text('Upload recording')),
-                  const Text('WAV only · mono, 16-bit PCM · up to 6 MiB',
+                  const Text('WAV, MP3 or M4A · up to 6 MiB',
                     style: TextStyle(color: quranMuted, fontSize: 12)),
                 ],
                 if (_bytes != null && !_recording) ...[
