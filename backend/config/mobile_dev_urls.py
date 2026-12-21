@@ -13,4 +13,5 @@ urlpatterns = [
     path("api/v1/reviews/", include("apps.mobile_api.review_urls")),
     path("api/v1/scholars/", include("apps.mobile_api.scholar_urls")),
     path("api/v1/ai-tutor/", include("apps.mobile_api.ai_tutor_urls")),
+    path("api/v1/recitation/", include("apps.mobile_api.recitation_urls")),
 ]
