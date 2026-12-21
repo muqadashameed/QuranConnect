@@ -283,6 +283,7 @@ class JsonApiClient {
             'ayah': 'Ayah',
             'consent': 'Consent',
             'audio_file': 'Recording',
+            'detection_token': 'Verse detection',
           };
           for (final entry in labels.entries) {
             final value = body[entry.key];

@@ -361,6 +361,9 @@ void main() {
     await _enterSignIn(tester);
     await _tapVisible(tester, 'student-recitation');
     expect(find.text('Practice your recitation'), findsOneWidget);
+    expect(find.byKey(const Key('recitation-import')), findsOneWidget);
+    expect(find.byKey(const Key('recitation-load')), findsNothing);
+    await _tapVisible(tester, 'recitation-manual');
     await _tapVisible(tester, 'recitation-load');
     expect(recitation.lastToken, 'fake-test-token');
     expect(recitation.lastSurah, 1);

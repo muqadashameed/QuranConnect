@@ -106,10 +106,40 @@ class RecitationResult {
   final List<RecitationWord> words;
 }
 
+class RecitationDetection {
+  const RecitationDetection({required this.status, required this.transcript,
+    required this.candidates, required this.moreCandidates, required this.token});
+
+  factory RecitationDetection.fromJson(Map<String, dynamic> json) {
+    final status = json['status'] as String;
+    final transcript = json['transcript'] as String;
+    final token = json['detection_token'] as String;
+    final more = json['more_candidates'] as bool;
+    final candidates = (json['candidates'] as List<dynamic>)
+        .map((item) => RecitationVerse.fromJson(item as Map<String, dynamic>)).toList();
+    if (!const {'matches', 'no_match', 'no_transcript'}.contains(status) ||
+        transcript.length > 4000 || token.isEmpty || token.length > 32000 ||
+        candidates.length > 5 || (status == 'matches') != candidates.isNotEmpty ||
+        (more && candidates.length != 5) ||
+        candidates.map((verse) => verse.reference).toSet().length != candidates.length) {
+      throw const FormatException('Invalid verse detection response');
+    }
+    return RecitationDetection(status: status, transcript: transcript,
+      candidates: List.unmodifiable(candidates), moreCandidates: more, token: token);
+  }
+  final String status, transcript, token;
+  final List<RecitationVerse> candidates;
+  final bool moreCandidates;
+}
+
 abstract interface class RecitationApi {
   Future<RecitationVerse> getVerse(String token, int surah, int ayah);
   Future<RecitationResult> analyze(String token, RecitationVerse verse,
     Uint8List audioBytes, {required bool consent, RecitationFormat format = RecitationFormat.wav});
+  Future<RecitationDetection> detect(String token, Uint8List audioBytes,
+    {required bool consent, RecitationFormat format = RecitationFormat.wav});
+  Future<RecitationResult> confirm(String token, RecitationDetection detection,
+    RecitationVerse verse);
 }
 
 class DjangoRecitationApi implements RecitationApi {
@@ -157,10 +187,9 @@ class DjangoRecitationApi implements RecitationApi {
     });
   }
 
-  @override
-  Future<RecitationResult> analyze(String token, RecitationVerse verse,
-      Uint8List audioBytes, {required bool consent, RecitationFormat format = RecitationFormat.wav}) async {
-    _validateSelector(verse.surah, verse.ayah);
+  Future<Map<String, dynamic>> _upload(String endpoint, String token,
+      Uint8List audioBytes, {required bool consent, required RecitationFormat format,
+      Map<String, String> selectors = const {}}) async {
     if (!consent) {
       throw const AuthException('Consent is required before uploading your recording.');
     }
@@ -173,7 +202,7 @@ class DjangoRecitationApi implements RecitationApi {
     final boundary = 'quranconnect-$suffix';
     final body = BytesBuilder(copy: false);
     void append(String value) => body.add(utf8.encode(value));
-    final fields = {'surah': verse.surah.toString(), 'ayah': verse.ayah.toString(), 'consent': 'true'};
+    final fields = {...selectors, 'consent': 'true'};
     for (final field in fields.entries) {
       append('--$boundary\r\nContent-Disposition: form-data; name="${field.key}"\r\n\r\n${field.value}\r\n');
     }
@@ -181,15 +210,49 @@ class DjangoRecitationApi implements RecitationApi {
       'Content-Type: ${format.mimeType}\r\n\r\n');
     body.add(audioBytes);
     append('\r\n--$boundary--\r\n');
-    final data = await _client.requestMultipart('../recitation/analyze/', token: token,
+    return _client.requestMultipart(endpoint, token: token,
       boundary: boundary, bytes: body.takeBytes(), byteTransport: byteTransport, expectedStatus: 200);
-    return _parse(() {
-      final result = RecitationResult.fromJson(data);
-      if (result.verse.surah != verse.surah || result.verse.ayah != verse.ayah ||
-          result.verse.arabic != verse.arabic) {
-        throw const FormatException('Unexpected result verse');
-      }
-      return result;
-    });
+  }
+
+  RecitationResult _checkedResult(Map<String, dynamic> data, RecitationVerse verse) => _parse(() {
+    final result = RecitationResult.fromJson(data);
+    if (result.verse.surah != verse.surah || result.verse.ayah != verse.ayah ||
+        result.verse.arabic != verse.arabic) {
+      throw const FormatException('Unexpected result verse');
+    }
+    return result;
+  });
+
+  @override
+  Future<RecitationResult> analyze(String token, RecitationVerse verse,
+      Uint8List audioBytes, {required bool consent, RecitationFormat format = RecitationFormat.wav}) async {
+    _validateSelector(verse.surah, verse.ayah);
+    final data = await _upload('../recitation/analyze/', token, audioBytes,
+      consent: consent, format: format, selectors: {
+        'surah': verse.surah.toString(), 'ayah': verse.ayah.toString(),
+      });
+    return _checkedResult(data, verse);
+  }
+
+  @override
+  Future<RecitationDetection> detect(String token, Uint8List audioBytes,
+      {required bool consent, RecitationFormat format = RecitationFormat.wav}) async {
+    final data = await _upload('../recitation/detect/', token, audioBytes,
+      consent: consent, format: format);
+    return _parse(() => RecitationDetection.fromJson(data));
+  }
+
+  @override
+  Future<RecitationResult> confirm(String token, RecitationDetection detection, RecitationVerse verse) async {
+    _validateSelector(verse.surah, verse.ayah);
+    final data = await _client.request('POST', '../recitation/confirm/', expectedStatus: 200,
+      token: token, data: {
+        'detection_token': detection.token, 'surah': verse.surah, 'ayah': verse.ayah,
+      });
+    final result = _checkedResult(data, verse);
+    if (result.transcript != detection.transcript) {
+      throw const AuthException('The server returned an invalid recitation response.');
+    }
+    return result;
   }
 }

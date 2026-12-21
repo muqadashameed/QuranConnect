@@ -325,15 +325,23 @@ Fully stop and relaunch the app after adding native plugins.
 
 1. Start Django with the populated Quran index and server-side Groq API key.
    Sign in as a student and open **Home > Tajweed recitation analysis**.
-2. Enter a surah and ayah number (for example 1 and 1), then load the verse.
-3. Start recording and allow the microphone. Recite the selected ayah,
+2. Automatic detection is the default. Start with a recording or upload a file;
+   choose **Choose verse manually** if you want to select the verse first.
+   For manual practice, enter a surah and ayah number and load the verse.
+3. Start recording and allow the microphone. Recite one ayah,
    stop after at least a second. The app stops at 55 seconds, leaving
    headroom under the backend 60-second limit. Enable emulator host mic
    input and grant macOS microphone access if needed.
-4. Listen to the recording. Confirm the consent checkbox and analyze.
-   Verify the recognized transcript, percentage and word statuses. No
-   transcript must display a retry message without any score.
-5. Change verse or discard. Old audio, consent and feedback disappear.
+4. Listen to the recording, check consent and select **Detect verse**. Check
+   the suggested references and Arabic text, then confirm the intended verse.
+   Multiple identical or similar verses can be suggested. If there is no match,
+   choose the intended verse manually without uploading again, or detect again
+   with fresh consent. Manual practice uses **Analyze recitation** directly.
+   Verify the recognized transcript, percentage and word statuses only after
+   confirmation. No transcript must display a retry message without a score.
+5. Discard clears old audio, detection, consent and feedback. For automatic
+   detection, **Change verse** returns to the existing suggestions without
+   another audio upload. Confirmation tokens expire after ten minutes.
    Deny microphone access and verify recovery. An upload failure requires
    renewed consent before retrying; no automatic retries.
 
@@ -352,7 +360,8 @@ and synthetic text rather than live audio.
 
 ### Importing an existing recitation
 
-After loading the exact verse, choose **Upload recording** to select a
+Choose **Upload recording** directly in automatic mode, or after loading a
+verse in manual mode, to select a
 WAV, MP3 or M4A file (1–60 seconds, at most 6 MiB). Standard WAV must be
 mono 16-bit PCM at 8–48 kHz. MP3 and M4A may be stereo: Django decodes
 them to mono PCM WAV before transcription. Install FFmpeg on the backend
@@ -373,3 +382,11 @@ Test WAV, MP3 and M4A selection, playback, invalid and overlong files,
 cancellation, consent and analysis on both platforms. The backend requires
 FFmpeg for compressed imports; missing FFmpeg returns a recoverable
 service-unavailable error, without sending the audio to Groq.
+
+
+Automatic detection works against the configured Quran index, not a
+generative prediction of the verse. It may be ambiguous or miss poor
+transcriptions. Confirming an ayah sends only the selected numbers and the
+signed detection token, not another audio file. Test a known verse, repeated
+wording, no match, manual fallback, expired confirmation and changing or
+discarding the recording. The app retains no persistent detection history.

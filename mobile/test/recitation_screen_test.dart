@@ -9,13 +9,14 @@ import 'package:quranconnect/theme.dart';
 import 'fakes/fake_recitation.dart';
 
 Future<void> openRecitation(WidgetTester tester, FakeRecitationApi api,
-    FakeRecitationAudio audio, {VoidCallback? onUnauthorized}) async {
+    FakeRecitationAudio audio, {VoidCallback? onUnauthorized, bool manual = true}) async {
   await tester.binding.setSurfaceSize(const Size(430, 932));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(MaterialApp(theme: buildQuranTheme(),
     home: RecitationScreen(api: api, token: 'session', audio: audio,
       onUnauthorized: onUnauthorized ?? () => fail('Unexpected sign-out'))));
   await tester.pumpAndSettle();
+  if (manual) await tap(tester, 'recitation-manual');
 }
 Finder key(String value) => find.byKey(Key(value));
 Future<void> tap(WidgetTester tester, String value) async {
@@ -36,6 +37,115 @@ bool analyzeEnabled(WidgetTester tester) =>
   tester.widget<FilledButton>(key('recitation-analyze')).onPressed != null;
 
 void main() {
+  testWidgets('Automatic M4A detection starts without verse selection and awaits confirmation', (tester) async {
+    final api = FakeRecitationApi();
+    final audio = FakeRecitationAudio()..importedFormat = RecitationFormat.m4a;
+    audio.importedBytes = audio.bytes;
+    await openRecitation(tester, api, audio, manual: false);
+    expect(key('recitation-load'), findsNothing);
+    expect(key('recitation-import'), findsOneWidget);
+    await tap(tester, 'recitation-import');
+    expect(tester.widget<FilledButton>(key('recitation-detect')).onPressed, isNull);
+    expect(api.detects, 0);
+    await tap(tester, 'recitation-consent');
+    await tap(tester, 'recitation-detect');
+    expect(api.detects, 1);
+    expect(api.loads, 0);
+    expect(api.lastFormat, RecitationFormat.m4a);
+    expect(api.lastConsent, isTrue);
+    expect(api.confirms, 0);
+    expect(key('recitation-score'), findsNothing);
+    expect(key('recitation-consent'), findsNothing);
+    expect(find.text('Possible verse matches'), findsOneWidget);
+    await tap(tester, 'recitation-confirm-1-1');
+    expect(api.detects, 1);
+    expect(api.confirms, 1);
+    expect(api.uploads, 0);
+    expect(api.lastDetectionToken, detectionFixture.token);
+    expect(api.lastSurah, 1);
+    expect(api.lastAyah, 1);
+    expect(key('recitation-score'), findsOneWidget);
+  });
+
+  testWidgets('No reliable match offers manual fallback without resending audio', (tester) async {
+    final api = FakeRecitationApi()..detection = unmatchedFixture;
+    final audio = FakeRecitationAudio()..importedFormat = RecitationFormat.mp3;
+    audio.importedBytes = audio.bytes;
+    await openRecitation(tester, api, audio, manual: false);
+    await tap(tester, 'recitation-import');
+    await tap(tester, 'recitation-consent');
+    await tap(tester, 'recitation-detect');
+    expect(find.text('No reliable verse match'), findsOneWidget);
+    expect(key('recitation-score'), findsNothing);
+    await tap(tester, 'recitation-manual');
+    await tap(tester, 'recitation-load');
+    expect(api.loads, 1);
+    await tap(tester, 'recitation-confirm-manual');
+    expect(api.detects, 1);
+    expect(api.uploads, 0);
+    expect(api.confirms, 1);
+    expect(key('recitation-score'), findsOneWidget);
+  });
+
+  testWidgets('Automatic microphone recording permits explicit redetection', (tester) async {
+    final api = FakeRecitationApi()..detection = unmatchedFixture;
+    final audio = FakeRecitationAudio();
+    await openRecitation(tester, api, audio, manual: false);
+    await tap(tester, 'recitation-record');
+    await tester.pump(const Duration(seconds: 2));
+    await tap(tester, 'recitation-stop');
+    await tap(tester, 'recitation-consent');
+    await tap(tester, 'recitation-detect');
+    await tap(tester, 'recitation-redetect');
+    expect(api.detects, 1);
+    expect(tester.widget<FilledButton>(key('recitation-detect')).onPressed, isNull);
+    await tap(tester, 'recitation-consent');
+    await tap(tester, 'recitation-detect');
+    expect(api.detects, 2);
+    expect(api.confirms, 0);
+    await tap(tester, 'recitation-discard');
+    expect(key('recitation-detect'), findsNothing);
+    expect(find.text('No reliable verse match'), findsNothing);
+  });
+
+  testWidgets('Detection provider failure preserves clip and requires fresh consent', (tester) async {
+    final api = FakeRecitationApi()..detectError = const AuthException('Unavailable.', statusCode: 503);
+    final audio = FakeRecitationAudio();
+    audio.importedBytes = audio.bytes;
+    await openRecitation(tester, api, audio, manual: false);
+    await tap(tester, 'recitation-import');
+    await tap(tester, 'recitation-consent');
+    await tap(tester, 'recitation-detect');
+    expect(key('recitation-error'), findsOneWidget);
+    expect(key('recitation-play'), findsOneWidget);
+    expect(tester.widget<FilledButton>(key('recitation-detect')).onPressed, isNull);
+    expect(api.confirms, 0);
+    api.detectError = null;
+    await tap(tester, 'recitation-consent');
+    await tap(tester, 'recitation-detect');
+    expect(key('recitation-confirm-1-1'), findsOneWidget);
+    expect(api.detects, 2);
+  });
+
+  testWidgets('Late detection response after leaving is ignored', (tester) async {
+    final api = FakeRecitationApi()..detectionGate = Completer<RecitationDetection>();
+    final audio = FakeRecitationAudio();
+    audio.importedBytes = audio.bytes;
+    await openRecitation(tester, api, audio, manual: false);
+    await tap(tester, 'recitation-import');
+    await tap(tester, 'recitation-consent');
+    await tester.ensureVisible(key('recitation-detect'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('recitation-detect').hitTestable());
+    await tester.pump();
+    expect(api.detects, 1);
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: Text('Home'))));
+    api.detectionGate!.complete(detectionFixture);
+    await tester.pumpAndSettle();
+    expect(audio.disposals, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Recording stays local until consent and displays returned feedback', (tester) async {
     final api = FakeRecitationApi();
     final audio = FakeRecitationAudio();

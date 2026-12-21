@@ -18,8 +18,75 @@ Map<String, dynamic> resultJson() => {
   ], 'disclaimer': resultFixture.disclaimer,
 };
 
+Map<String, dynamic> detectionJson() => {
+  'status': 'matches', 'transcript': detectionFixture.transcript,
+  'candidates': [verseJson()], 'more_candidates': false,
+  'detection_token': detectionFixture.token,
+};
+
 void main() {
   const base = 'https://qc.example/api/v1/auth/';
+  test('Automatic detection uploads audio and consent without verse selectors', () async {
+    final audio = Uint8List(128);
+    final api = DjangoRecitationApi(baseUrl: base, byteTransport: (method, uri, headers, bytes) async {
+      expect(method, 'POST');
+      expect(uri.path, '/api/v1/recitation/detect/');
+      expect(headers['Authorization'], 'Token session');
+      final boundary = headers['Content-Type']!.split('boundary=').last;
+      final prefix = [
+        '--$boundary\r\nContent-Disposition: form-data; name="consent"\r\n\r\ntrue\r\n',
+        '--$boundary\r\nContent-Disposition: form-data; name="audio_file"; filename="recitation.m4a"\r\n'
+          'Content-Type: audio/mp4\r\n\r\n',
+      ].join();
+      expect(bytes, [...utf8.encode(prefix), ...audio, ...utf8.encode('\r\n--$boundary--\r\n')]);
+      return AuthResponse(200, jsonEncode(detectionJson()));
+    });
+    final detected = await api.detect('session', audio, consent: true, format: RecitationFormat.m4a);
+    expect(detected.candidates.single.reference, verseFixture.reference);
+    expect(detected.token, detectionFixture.token);
+  });
+
+  test('Detect requires consent before contacting transport', () async {
+    final api = DjangoRecitationApi(baseUrl: base,
+      byteTransport: (_, _, _, _) async => fail('Unexpected upload'));
+    await expectLater(api.detect('session', Uint8List(128), consent: false),
+      throwsA(isA<AuthException>()));
+  });
+
+  test('Confirmation sends only signed detection and selected verse', () async {
+    final api = DjangoRecitationApi(baseUrl: base,
+      byteTransport: (_, _, _, _) async => fail('Do not upload audio again'),
+      transport: (method, uri, headers, body) async {
+        expect(method, 'POST');
+        expect(uri.path, '/api/v1/recitation/confirm/');
+        expect(headers['Authorization'], 'Token session');
+        expect(jsonDecode(body!), {'detection_token': 'signed-detection', 'surah': 1, 'ayah': 1});
+        return AuthResponse(200, jsonEncode(resultJson()));
+      });
+    final result = await api.confirm('session', detectionFixture, verseFixture);
+    expect(result.wordMatchPercent, 50);
+  });
+
+  test('Confirmation rejects a mismatched transcript', () async {
+    final response = resultJson()..['transcript'] = 'نور';
+    final api = DjangoRecitationApi(baseUrl: base,
+      transport: (_, _, _, _) async => AuthResponse(200, jsonEncode(response)));
+    await expectLater(api.confirm('session', detectionFixture, verseFixture),
+      throwsA(isA<AuthException>()));
+  });
+
+  test('Detection rejects inconsistent or duplicate candidates', () {
+    for (final invalid in [
+      detectionJson()..['candidates'] = [],
+      detectionJson()..['status'] = 'no_match',
+      detectionJson()..['detection_token'] = '',
+      detectionJson()..['candidates'] = [verseJson(), verseJson()],
+      detectionJson()..['more_candidates'] = true,
+    ]) {
+      expect(() => RecitationDetection.fromJson(invalid), throwsFormatException);
+    }
+  });
+
   test('Exact verse lookup sends authenticated selectors', () async {
     final api = DjangoRecitationApi(baseUrl: base, transport: (method, uri, headers, body) async {
       expect(method, 'GET');

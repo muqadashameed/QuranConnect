@@ -16,16 +16,24 @@ const resultFixture = RecitationResult(verse: verseFixture, transcript: 'كتا�
 const noTranscriptFixture = RecitationResult(verse: verseFixture, transcript: '',
   wordMatchPercent: null, words: [], disclaimer: 'Recognized wording only.');
 
+const detectionFixture = RecitationDetection(status: 'matches', transcript: 'كتاب نور',
+  candidates: [verseFixture], moreCandidates: false, token: 'signed-detection');
+const unmatchedFixture = RecitationDetection(status: 'no_match', transcript: 'كتاب نور',
+  candidates: [], moreCandidates: false, token: 'signed-detection');
+
 class FakeRecitationApi implements RecitationApi {
   String? lastToken;
   int? lastSurah, lastAyah;
-  int loads = 0, uploads = 0;
+  int loads = 0, uploads = 0, detects = 0, confirms = 0;
   bool? lastConsent;
   Uint8List? lastBytes;
   RecitationFormat? lastFormat;
-  AuthException? loadError, uploadError;
+  AuthException? loadError, uploadError, detectError, confirmError;
+  RecitationDetection detection = detectionFixture;
+  String? lastDetectionToken;
   RecitationResult result = resultFixture;
   Completer<RecitationResult>? gate;
+  Completer<RecitationDetection>? detectionGate;
   @override
   Future<RecitationVerse> getVerse(String token, int surah, int ayah) async {
     loads++;
@@ -46,6 +54,30 @@ class FakeRecitationApi implements RecitationApi {
     if (uploadError case final error?) throw error;
     final pending = gate;
     return pending == null ? result : await pending.future;
+  }
+  @override
+  Future<RecitationDetection> detect(String token, Uint8List audioBytes,
+      {required bool consent, RecitationFormat format = RecitationFormat.wav}) async {
+    detects++;
+    lastToken = token;
+    lastConsent = consent;
+    lastBytes = audioBytes;
+    lastFormat = format;
+    if (detectError case final error?) throw error;
+    final pending = detectionGate;
+    return pending == null ? detection : await pending.future;
+  }
+
+  @override
+  Future<RecitationResult> confirm(String token, RecitationDetection detection,
+      RecitationVerse verse) async {
+    confirms++;
+    lastToken = token;
+    lastDetectionToken = detection.token;
+    lastSurah = verse.surah;
+    lastAyah = verse.ayah;
+    if (confirmError case final error?) throw error;
+    return result;
   }
 }
 

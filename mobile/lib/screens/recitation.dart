@@ -25,10 +25,14 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
   final _surah = TextEditingController(text: '1');
   final _ayah = TextEditingController(text: '1');
   final _feedbackKey = GlobalKey();
+  final _detectionKey = GlobalKey();
+  final _manualKey = GlobalKey();
   late final RecitationAudio _audio;
   Timer? _timer;
   RecitationVerse? _verse;
   RecitationResult? _result;
+  RecitationDetection? _detection;
+  bool _manual = false;
   Uint8List? _bytes;
   String? _error;
   int _seconds = 0;
@@ -52,6 +56,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
     _surah.dispose();
     _ayah.dispose();
     _bytes = null;
+    _detection = null;
     unawaited(_audio.dispose().catchError((Object _) {}));
     super.dispose();
   }
@@ -87,6 +92,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
         _playing = false;
         _bytes = null;
         _result = null;
+        _detection = null;
         _verse = null;
         _consent = false;
       });
@@ -97,8 +103,46 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
     setState(() => _error = error is AuthException ? error.message : fallback);
   }
 
+  void _scrollTo(GlobalKey key) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = key.currentContext;
+      if (mounted && target != null) {
+        unawaited(Scrollable.ensureVisible(target,
+          alignment: 0.05, duration: const Duration(milliseconds: 250)));
+      }
+    });
+  }
+
+  void _chooseMode(bool manual) {
+    if (_locked || _recording || _playing) return;
+    setState(() {
+      _manual = manual;
+      _verse = null;
+      _result = null;
+      _consent = false;
+      _error = null;
+    });
+    if (manual) {
+      _scrollTo(_manualKey);
+    } else if (_detection != null) {
+      _scrollTo(_detectionKey);
+    }
+  }
+
+  void _redetect() {
+    if (_locked || _playing || _recording) return;
+    setState(() {
+      _manual = false;
+      _verse = null;
+      _detection = null;
+      _result = null;
+      _consent = false;
+      _error = null;
+    });
+  }
+
   Future<void> _loadVerse() async {
-    if (_locked || _verse != null) return;
+    if (_locked || !_manual || _verse != null) return;
     final surah = int.tryParse(_surah.text.trim());
     final ayah = int.tryParse(_ayah.text.trim());
     if (surah == null || surah < 1 || surah > 114 ||
@@ -123,9 +167,13 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
   }
 
   Future<void> _start() async {
-    if (_locked || _recording || _playing || _verse == null) return;
+    if (_locked || _recording || _playing || (_manual && _verse == null)) return;
     _begin();
-    setState(() { _bytes = null; _result = null; _consent = false; _seconds = 0; _imported = false; _format = RecitationFormat.wav; });
+    setState(() {
+      _bytes = null; _result = null; _detection = null;
+      _consent = false; _seconds = 0; _imported = false; _format = RecitationFormat.wav;
+      if (!_manual) _verse = null;
+    });
     try {
       await _audio.start();
       if (!mounted) return;
@@ -166,7 +214,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
   }
 
   Future<void> _importRecording() async {
-    if (_locked || _recording || _playing || _verse == null || _bytes != null) return;
+    if (_locked || _recording || _playing || (_manual && _verse == null) || _bytes != null) return;
     _begin();
     try {
       final clip = await _audio.importRecording();
@@ -178,6 +226,8 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
           _seconds = 0;
           _consent = false;
           _result = null;
+          _detection = null;
+          if (!_manual) _verse = null;
         });
       }
     } catch (error) {
@@ -218,8 +268,8 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
     _begin();
     setState(() {
       _recording = false; _playing = false; _bytes = null;
-      _result = null; _consent = false; _seconds = 0; _imported = false; _format = RecitationFormat.wav;
-      if (changeVerse) _verse = null;
+      _result = null; _detection = null; _consent = false; _seconds = 0; _imported = false; _format = RecitationFormat.wav;
+      if (changeVerse || !_manual) _verse = null;
     });
     try {
       await _audio.discard();
@@ -243,13 +293,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
       final result = await widget.api.analyze(widget.token, verse, bytes, consent: true, format: _format);
       if (mounted) {
         setState(() => _result = result);
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          final target = _feedbackKey.currentContext;
-          if (mounted && target != null) {
-            unawaited(Scrollable.ensureVisible(target,
-              alignment: 0.05, duration: const Duration(milliseconds: 250)));
-          }
-        });
+        _scrollTo(_feedbackKey);
       }
     } catch (error) {
       _handleError(error, 'Could not analyze the recording. Please try again.');
@@ -258,9 +302,47 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
     }
   }
 
+  Future<void> _detect() async {
+    final bytes = _bytes;
+    if (_locked || _manual || _recording || _playing || !_consent || bytes == null) return;
+    _begin();
+    setState(() {
+      _consent = false; _result = null; _verse = null; _detection = null;
+    });
+    try {
+      final detection = await widget.api.detect(widget.token, bytes, consent: true, format: _format);
+      if (mounted) {
+        setState(() => _detection = detection);
+        _scrollTo(_detectionKey);
+      }
+    } catch (error) {
+      _handleError(error, 'Could not detect a verse. Try again or choose it manually.');
+    } finally {
+      _finish();
+    }
+  }
+
+  Future<void> _confirm(RecitationVerse verse) async {
+    final detection = _detection;
+    if (_locked || _recording || _playing || detection == null || _bytes == null) return;
+    _begin();
+    try {
+      final result = await widget.api.confirm(widget.token, detection, verse);
+      if (mounted) {
+        setState(() { _verse = result.verse; _result = result; });
+        _scrollTo(_feedbackKey);
+      }
+    } catch (error) {
+      _handleError(error, 'Could not confirm that verse. Try again.');
+    } finally {
+      _finish();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final verse = _verse;
+    final detection = _detection;
     final result = _result;
     return Scaffold(
       appBar: AppBar(title: const Text('Tajweed practice')),
@@ -273,11 +355,20 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
             const Text('Practice your recitation', style: TextStyle(
               fontSize: 25, color: quranInk, fontWeight: FontWeight.w800)),
             const SizedBox(height: 6),
-            const Text('Choose an ayah, recite it, and review the recognized words.',
+            const Text('Record or upload one ayah, confirm the detected verse, and review recognized words.',
               style: TextStyle(color: quranMuted, height: 1.5)),
             const SizedBox(height: 20),
-            if (verse == null) ...[
-              Row(children: [
+            if (_manual)
+              TextButton.icon(key: const Key('recitation-automatic'),
+                onPressed: _locked || _recording || _playing ? null : () => _chooseMode(false),
+                icon: const Icon(Icons.auto_awesome),
+                label: Text(detection == null ? 'Use automatic detection' : 'Back to detected matches'))
+            else if (detection == null && verse == null)
+              TextButton.icon(key: const Key('recitation-manual'),
+                onPressed: _locked || _recording || _playing ? null : () => _chooseMode(true),
+                icon: const Icon(Icons.menu_book_outlined), label: const Text('Choose verse manually')),
+            if (_manual && verse == null) ...[
+              Row(key: _manualKey, children: [
                 Expanded(child: TextField(key: const Key('recitation-surah'),
                   controller: _surah, enabled: !_locked, keyboardType: TextInputType.number,
                   decoration: const InputDecoration(labelText: 'Surah', hintText: '1–114'))),
@@ -290,13 +381,20 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
               FilledButton.icon(key: const Key('recitation-load'),
                 onPressed: _locked ? null : _loadVerse,
                 icon: const Icon(Icons.menu_book_outlined), label: const Text('Load verse')),
-            ] else ...[
+            ],
+            if (verse != null) ...[
               _Panel(tint: true, children: [
                 Row(children: [
                   Expanded(child: Text(verse.reference, style: const TextStyle(
                     fontWeight: FontWeight.w700, color: quranBlue, fontSize: 17))),
                   TextButton(key: const Key('recitation-change'),
-                    onPressed: _locked || _recording ? null : () => _discard(changeVerse: true),
+                    onPressed: _locked || _recording || _playing ? null : () {
+                      if (detection != null) {
+                        _chooseMode(false);
+                      } else {
+                        unawaited(_discard(changeVerse: true));
+                      }
+                    },
                     child: const Text('Change verse')),
                 ]),
                 const SizedBox(height: 10),
@@ -308,6 +406,8 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
                     color: quranMuted, height: 1.45))]),
               ]),
               const SizedBox(height: 16),
+            ],
+            if (!_manual || verse != null) ...[
               _Panel(children: [
                 const Text('Your recording', style: TextStyle(
                   fontSize: 19, fontWeight: FontWeight.w700, color: quranInk)),
@@ -353,7 +453,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
                     onPressed: _locked ? null : () => _discard(),
                     icon: const Icon(Icons.delete_outline), label: const Text('Discard recording')),
               ]),
-              if (_bytes != null && !_recording) ...[
+              if (_bytes != null && !_recording && detection == null) ...[
                 const SizedBox(height: 14),
                 CheckboxListTile(key: const Key('recitation-consent'), contentPadding: EdgeInsets.zero,
                   controlAffinity: ListTileControlAffinity.leading,
@@ -361,10 +461,58 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
                   subtitle: const Text('Avoid private information. Provider retention depends on its policy.'),
                   value: _consent, onChanged: _locked || _playing ? null :
                     (value) => setState(() => _consent = value ?? false)),
-                FilledButton.icon(key: const Key('recitation-analyze'),
-                  onPressed: _locked || !_consent || _playing ? null : _analyze,
-                  icon: const Icon(Icons.analytics_outlined), label: const Text('Analyze recitation')),
+                FilledButton.icon(key: Key(_manual ? 'recitation-analyze' : 'recitation-detect'),
+                  onPressed: _locked || !_consent || _playing ? null : _manual ? _analyze : _detect,
+                  icon: Icon(_manual ? Icons.analytics_outlined : Icons.search),
+                  label: Text(_manual ? 'Analyze recitation' : 'Detect verse')),
               ],
+            ],
+            if (detection != null && result == null) ...[
+              const SizedBox(height: 16),
+              if (!_manual)
+                _Panel(key: _detectionKey, tint: true, children: [
+                  Text(detection.status == 'matches' ? 'Possible verse matches' :
+                    detection.status == 'no_transcript' ? 'No Arabic transcript recognized' :
+                    'No reliable verse match', style: const TextStyle(
+                      fontSize: 20, fontWeight: FontWeight.w700, color: quranInk)),
+                  const SizedBox(height: 8),
+                  Text(detection.status == 'matches'
+                    ? 'Confirm the verse you intended to recite. Recognition can be wrong.'
+                    : 'Try another recording or choose the intended verse manually.',
+                    style: const TextStyle(color: quranMuted, height: 1.5)),
+                  if (detection.transcript.trim().isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    const Text('Recognized transcript', style: TextStyle(fontWeight: FontWeight.w600)),
+                    SelectableText(detection.transcript, textDirection: TextDirection.rtl,
+                      style: const TextStyle(fontSize: 22, height: 1.6, color: quranInk)),
+                  ],
+                  for (final candidate in detection.candidates) ...[
+                    const SizedBox(height: 12),
+                    _Panel(children: [
+                      Text('Surah ${candidate.surah} · Ayah ${candidate.ayah}', style: const TextStyle(
+                        fontWeight: FontWeight.w700, color: quranBlue)),
+                      const SizedBox(height: 8),
+                      SelectableText(candidate.arabic, textDirection: TextDirection.rtl,
+                        style: const TextStyle(fontSize: 23, height: 1.6, color: quranInk)),
+                      FilledButton(key: Key('recitation-confirm-${candidate.surah}-${candidate.ayah}'),
+                        onPressed: _locked || _playing ? null : () => _confirm(candidate),
+                        child: Text('Confirm ${candidate.reference}')),
+                    ]),
+                  ],
+                  if (detection.moreCandidates) const Text(
+                    'More verses share similar wording. Choose manually if the intended verse is not shown.',
+                    style: TextStyle(color: quranMuted)),
+                  TextButton(key: const Key('recitation-manual'),
+                    onPressed: _locked || _playing ? null : () => _chooseMode(true),
+                    child: const Text('Choose verse manually')),
+                  TextButton(key: const Key('recitation-redetect'),
+                    onPressed: _locked || _playing ? null : _redetect,
+                    child: const Text('Detect again')),
+                ])
+              else if (verse != null)
+                FilledButton(key: const Key('recitation-confirm-manual'),
+                  onPressed: _locked || _playing ? null : () => _confirm(verse),
+                  child: const Text('Confirm selected verse')),
             ],
             if (_busy) ...[
               const SizedBox(height: 16),
@@ -390,7 +538,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
 }
 
 class _Panel extends StatelessWidget {
-  const _Panel({required this.children, this.tint = false});
+  const _Panel({super.key, required this.children, this.tint = false});
   final List<Widget> children;
   final bool tint;
   @override
@@ -430,6 +578,9 @@ class _Feedback extends StatelessWidget {
     return _Panel(children: [
       const Text('Recitation feedback', style: TextStyle(
         fontSize: 21, fontWeight: FontWeight.w800, color: quranInk)),
+      const SizedBox(height: 8),
+      Text('Surah ${result.verse.surah} · Ayah ${result.verse.ayah}',
+        style: const TextStyle(color: quranBlue, fontWeight: FontWeight.w700)),
       const SizedBox(height: 12),
       if (score == null)
         const Text('No Arabic transcript was recognized. Try recording again in a quiet place.',
