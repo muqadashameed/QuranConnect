@@ -313,3 +313,38 @@ retrieved backend records, but the accuracy of explanations and source
 metadata still requires review. This is educational guidance, not a fatwa.
 The app waits up to 60 seconds for tutor transport (65 seconds for the
 outer request), while other module timeouts stay unchanged.
+
+
+## Testing Quran recitation practice
+
+Use the [recitation backend guide](../backend/MOBILE_RECITATION.md).
+No backend migrations are required. Run `flutter pub get` to resolve the
+record, audioplayers and path_provider plugins, then commit the generated
+pubspec.lock. Run `flutter analyze` and `flutter test` before the walkthrough.
+Fully stop and relaunch the app after adding native plugins.
+
+1. Start Django with the populated Quran index and server-side Groq API key.
+   Sign in as a student and open **Home > Tajweed recitation analysis**.
+2. Enter a surah and ayah number (for example 1 and 1), then load the verse.
+3. Start recording and allow the microphone. Recite the selected ayah,
+   stop after at least a second. The app stops at 55 seconds, leaving
+   headroom under the backend 60-second limit. Enable emulator host mic
+   input and grant macOS microphone access if needed.
+4. Listen to the recording. Confirm the consent checkbox and analyze.
+   Verify the recognized transcript, percentage and word statuses. No
+   transcript must display a retry message without any score.
+5. Change verse or discard. Old audio, consent and feedback disappear.
+   Deny microphone access and verify recovery. An upload failure requires
+   renewed consent before retrying; no automatic retries.
+
+The app requests mono 16-bit PCM WAV at 16 kHz. Android minimum SDK is 24,
+and iOS includes the microphone usage description. Test native recording
+and playback on both platforms before distribution. Audio lives in private
+temporary storage for playback and is removed on normal exit, discard or
+replacement; abrupt process termination may leave cache files until the OS
+clears them. Neither backend nor app creates persistent practice history.
+The audio is sent to Groq only on explicit upload consent; provider-side
+retention depends on its policy. The score measures recognized wording,
+not pronunciation, makharij or Tajweed rules. Speech recognition can make
+mistakes. Consult a qualified scholar. Tests use fake recording sessions
+and synthetic text rather than live audio.
