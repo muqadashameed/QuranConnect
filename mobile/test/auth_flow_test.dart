@@ -12,6 +12,7 @@ import 'package:quranconnect/learning/learning_api.dart';
 import 'fakes/fake_messaging_api.dart';
 import 'fakes/fake_completion_api.dart';
 import 'fakes/fake_review_api.dart';
+import 'fakes/fake_scholar_api.dart';
 
 class _FakeLearningApi implements LearningApi {
   final List<LearningRequest> requests = [];
@@ -347,6 +348,67 @@ Future<void> _showAwardScreen(
 }
 
 void main() {
+  testWidgets('Student dashboard opens live scholar directory and can jump to requests', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final learning = _FakeLearningApi()..requests.add(_proposalJob());
+    final scholars = FakeScholarApi();
+    await tester.pumpWidget(QuranConnectApp(
+      api: _FakeAuthApi(), learningApi: learning, messagingApi: FakeMessagingApi(),
+      scholarApi: scholars,
+    ));
+    await _enterSignIn(tester);
+    await _tapVisible(tester, 'student-scholars');
+    expect(find.text('Find scholars'), findsOneWidget);
+    expect(find.text('Test Scholar'), findsOneWidget);
+    expect(scholars.pageCalls, [1]);
+    expect(scholars.lastRequestId, isNull);
+    await _tapVisible(tester, 'scholar-match-request');
+    expect(find.text('Learning requests'), findsOneWidget);
+    expect(find.byKey(const Key('learning-request-7')), findsOneWidget);
+  });
+
+  testWidgets('Student open request opens matching scholars using the real request ID', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final learning = _FakeLearningApi()..requests.add(_proposalJob());
+    final scholars = FakeScholarApi();
+    await tester.pumpWidget(QuranConnectApp(
+      api: _FakeAuthApi(), learningApi: learning, messagingApi: FakeMessagingApi(),
+      scholarApi: scholars,
+    ));
+    await _enterSignIn(tester);
+    await _tapVisible(tester, 'nav-requests');
+    await _tapVisible(tester, 'learning-request-7');
+    await _tapVisible(tester, 'request-recommended-scholars');
+    expect(find.text('Recommended scholars'), findsOneWidget);
+    expect(find.text('Learn Tajweed'), findsOneWidget);
+    expect(scholars.lastRequestId, 7);
+    expect(scholars.pageCalls, [1]);
+    await _tapVisible(tester, 'scholar-open-12');
+    expect(find.text('Scholar profile'), findsOneWidget);
+    expect(scholars.lastScholarId, 12);
+  });
+
+  testWidgets('Closed requests cannot launch recommendations', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final learning = _awardFixture();
+    await learning.awardProposal('seed', 7, 101);
+    await learning.completeLesson('seed', 7);
+    final scholars = FakeScholarApi();
+    await tester.pumpWidget(QuranConnectApp(
+      api: _FakeAuthApi(), learningApi: learning, messagingApi: FakeMessagingApi(),
+      scholarApi: scholars,
+    ));
+    await _enterSignIn(tester);
+    await _tapVisible(tester, 'nav-requests');
+    await _tapVisible(tester, 'learning-request-7');
+    expect(find.text('View lesson completion'), findsOneWidget);
+    expect(find.byKey(const Key('request-recommended-scholars')), findsNothing);
+    expect(scholars.pageCalls, isEmpty);
+  });
+
   testWidgets('Completed student lesson opens the authenticated review form', (tester) async {
     await tester.binding.setSurfaceSize(const Size(430, 932));
     addTearDown(() => tester.binding.setSurfaceSize(null));

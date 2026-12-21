@@ -16,6 +16,7 @@ class LearningRequestsScreen extends StatefulWidget {
     required this.requiresVerification,
     required this.onUnauthorized,
     this.onReview,
+    this.onRecommendScholars,
   });
 
   final LearningApi api;
@@ -24,6 +25,7 @@ class LearningRequestsScreen extends StatefulWidget {
   final bool requiresVerification;
   final VoidCallback onUnauthorized;
   final Future<void> Function(int)? onReview;
+  final Future<void> Function(int)? onRecommendScholars;
 
   @override
   State<LearningRequestsScreen> createState() => _LearningRequestsScreenState();
@@ -96,6 +98,7 @@ class _LearningRequestsScreenState extends State<LearningRequestsScreen> {
         requiresVerification: widget.requiresVerification,
         onUnauthorized: widget.onUnauthorized,
         onReview: widget.onReview,
+        onRecommendScholars: widget.onRecommendScholars,
       )),
     );
     if (mounted) await _load(1);
@@ -315,6 +318,7 @@ class LearningRequestDetailScreen extends StatefulWidget {
     required this.requiresVerification,
     required this.onUnauthorized,
     this.onReview,
+    this.onRecommendScholars,
   });
 
   final LearningApi api;
@@ -324,6 +328,7 @@ class LearningRequestDetailScreen extends StatefulWidget {
   final bool requiresVerification;
   final VoidCallback onUnauthorized;
   final Future<void> Function(int)? onReview;
+  final Future<void> Function(int)? onRecommendScholars;
 
   @override
   State<LearningRequestDetailScreen> createState() => _LearningRequestDetailScreenState();
@@ -401,6 +406,15 @@ class _LearningRequestDetailScreenState extends State<LearningRequestDetailScree
                         icon: const Icon(Icons.assignment_outlined),
                         label: Text(widget.scholar ? 'View or submit proposal' : 'Review proposals'),
                       ),
+                      if (!widget.scholar && request.status == 'Open' && widget.onRecommendScholars != null) ...[
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          key: const Key('request-recommended-scholars'),
+                          onPressed: () => widget.onRecommendScholars!(request.id),
+                          icon: const Icon(Icons.school_outlined),
+                          label: const Text('Find matching scholars'),
+                        ),
+                      ],
                     ],
                   ),
       ),

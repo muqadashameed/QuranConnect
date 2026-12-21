@@ -4,6 +4,8 @@ import '../auth/auth_api.dart';
 import '../learning/learning_api.dart';
 import '../messaging/messaging_api.dart';
 import '../reviews/review_api.dart';
+import '../scholars/scholar_api.dart';
+import 'scholars.dart';
 import 'reviews.dart';
 import 'messaging.dart';
 import 'lesson_completion.dart';
@@ -29,6 +31,7 @@ class AccountScreen extends StatefulWidget {
     this.walletApi = const DjangoWalletApi(),
     this.messagingApi = const DjangoMessagingApi(),
     this.reviewApi = const DjangoReviewApi(),
+    this.scholarApi = const DjangoScholarApi(),
   });
 
   final AuthApi api;
@@ -39,6 +42,7 @@ class AccountScreen extends StatefulWidget {
   final WalletApi walletApi;
   final MessagingApi messagingApi;
   final ReviewApi reviewApi;
+  final ScholarApi scholarApi;
 
   @override
   State<AccountScreen> createState() => _AccountScreenState();
@@ -319,6 +323,18 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
     );
   }
 
+  Future<void> _openScholars([int? requestId]) async {
+    if (_leaving || _account.role != 'student') return;
+    final browseRequests = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => ScholarDirectoryScreen(
+        api: widget.scholarApi, token: widget.session.token,
+        requestId: requestId, onUnauthorized: _leave,
+        allowRequestNavigation: requestId == null,
+      )),
+    );
+    if (browseRequests == true && mounted && !_leaving) _selectTab(1);
+  }
+
   void _openModule(String title, String description) {
     Navigator.of(context).push<void>(
       MaterialPageRoute(builder: (_) => Scaffold(
@@ -348,6 +364,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
         requiresVerification: _account.requiresVerification,
         onUnauthorized: _leave,
         onReview: _openReview,
+        onRecommendScholars: scholar ? null : (id) => _openScholars(id),
       ),
       2 => ConversationInbox(
         api: widget.messagingApi, token: widget.session.token,
@@ -369,6 +386,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
           : StudentDashboard(
               account: _account,
               openRequests: () => _selectTab(1),
+              openScholars: () => _openScholars(),
               openWallet: _openWallet,
               openModule: _openModule,
             ),

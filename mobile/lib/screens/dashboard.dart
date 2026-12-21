@@ -10,12 +10,14 @@ class StudentDashboard extends StatelessWidget {
     super.key,
     required this.account,
     required this.openRequests,
+    this.openScholars,
     required this.openWallet,
     required this.openModule,
   });
 
   final Account account;
   final VoidCallback openRequests;
+  final VoidCallback? openScholars;
   final VoidCallback openWallet;
   final OpenModule openModule;
 
@@ -41,8 +43,8 @@ class StudentDashboard extends StatelessWidget {
           tileKey: 'student-scholars',
           icon: Icons.school_outlined,
           title: 'Find scholars',
-          description: 'Explore tutors who match your learning goals.',
-          onTap: () => openModule(
+          description: 'Browse verified scholars and their ratings.',
+          onTap: openScholars ?? () => openModule(
             'Find scholars',
             'Scholar search and recommendations will be connected to the existing backend.',
           ),
