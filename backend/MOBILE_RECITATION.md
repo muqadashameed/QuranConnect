@@ -1,0 +1,61 @@
+# Mobile Quran recitation practice
+
+The development API reuses the existing Quran/Chroma index and Groq account.
+It does not install or invoke the original local Whisper neural model, and does
+not migrate or change the original recitation database.
+
+## Setup
+
+Use the same backend virtual environment, existing Chroma index and server-side
+GROQ_API_KEY used by the AI tutor. The optional dependencies are already listed
+in requirements-mobile-ai-tutor.txt. The optional MOBILE_RECITATION_MODEL defaults
+to whisper-large-v3. MOBILE_AI_TUTOR_CHROMA_PATH selects the existing index.
+
+Run:
+
+    python manage.py check --settings=config.mobile_dev_settings
+    python manage.py test apps.mobile_api.test_recitation_service apps.mobile_api.test_recitation --settings=config.mobile_dev_settings
+    python manage.py test apps.mobile_api --settings=config.mobile_dev_settings
+
+## API contract
+
+Both routes require the existing mobile token authentication.
+
+- GET /api/v1/recitation/verse/?surah=2&ayah=1: returns the exact selected
+  verse as surah, ayah, reference, arabic and excerpt (from the index).
+- POST /api/v1/recitation/analyze/: multipart fields surah (integer), ayah
+  (integer), consent (true), and audio_file (mono 16-bit PCM WAV at 8–48 kHz,
+  1–60 seconds, up to 6 MiB). This endpoint is limited to five requests per
+  minute per authenticated user. Consent is required for each request.
+
+Successful analysis returns status (analyzed or no_transcript), verse, transcript,
+word_match_percent (integer 0–100 or null), words (alignment rows with expected,
+heard and status: correct, wrong, missing, extra), and disclaimer. Missing or
+extra words have a null value on the absent side. No Arabic transcript produces
+no score, not an invented assessment.
+
+Errors: 400 invalid fields or recording; 401 authentication required; 404 verse
+absent from the index; 429 rate limit; 503 index/provider temporarily unavailable.
+Do not retry an upload automatically; let the learner decide.
+
+## Scope and privacy
+
+The selected verse is fetched by exact ID, not guessed from the transcript.
+The original indexed Arabic is displayed; the alignment removes vocalization
+marks for comparison and tolerates common Uthmani/standard spelling variants.
+The percentage is the number of matching words divided by the number of aligned
+rows, rounded to an integer. It measures recognized wording only. It cannot
+assess makharij, madd, ghunnah, articulation, fluency or other Tajweed rules.
+A speech recognition error can affect the result. A trained teacher should
+review pronunciation; never represent a high score as correct Tajweed.
+
+Before recording/uploading, the mobile UI must explain that audio is sent to
+Groq for transcription and obtain the learner's consent. The API reconstructs
+PCM WAV without file metadata or the original filename; it does not send the
+selected verse or account details to the transcription provider. The backend
+does not save the recording or result in a database or persistent media folder.
+Django may temporarily spool an uploaded file during the request. Provider-side
+retention is governed by the provider's policy and account configuration; do not
+promise zero retention. Production requires HTTPS, ingress body-size limits,
+privacy/consent review, and stronger shared rate limiting. These are local
+development settings, not deployment settings.
