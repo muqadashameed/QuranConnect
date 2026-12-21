@@ -22,6 +22,23 @@ class NotificationSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_request_id(self, obj):
+        if obj.type == "review":
+            review = getattr(obj, "mobile_lesson_review", None)
+            if review is None:
+                return None
+            receipt = review.completion
+            job, escrow, credit = receipt.job, receipt.escrow, receipt.credit
+            if (
+                review.notification_id == obj.pk
+                and job.status == "Closed" and escrow.current_state == "released"
+                and job.awarded_teacher_id == obj.user_id
+                and escrow.job_id == job.pk and escrow.student_id == job.student_id
+                and escrow.tutor_id == obj.user_id and credit.wallet.user_id == obj.user_id
+                and credit.transaction_type == "credit" and credit.amount == escrow.locked_amount
+                and credit.amount > 0
+            ):
+                return job.pk
+            return None
         if obj.type == "completion":
             receipt = (
                 getattr(obj, "mobile_student_completion", None)
@@ -85,6 +102,8 @@ class NotificationListView(PrivateAPIView):
             "mobile_student_completion__job", "mobile_student_completion__escrow",
             "mobile_scholar_completion__job", "mobile_scholar_completion__escrow",
             "mobile_scholar_project_completion__job", "mobile_scholar_project_completion__escrow",
+            "mobile_lesson_review__completion__job", "mobile_lesson_review__completion__escrow",
+            "mobile_lesson_review__completion__credit__wallet",
             "mobile_message_request__message__conversation__job",
             "mobile_message_request__message__conversation__student",
             "mobile_message_request__message__conversation__teacher",

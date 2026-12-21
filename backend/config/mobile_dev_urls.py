@@ -10,4 +10,5 @@ urlpatterns = [
     path("api/v1/learning/", include("apps.mobile_api.learning_urls")),
     path("api/v1/messaging/", include("apps.mobile_api.messaging_urls")),
     path("api/v1/notifications/", include("apps.mobile_api.notification_urls")),
+    path("api/v1/reviews/", include("apps.mobile_api.review_urls")),
 ]

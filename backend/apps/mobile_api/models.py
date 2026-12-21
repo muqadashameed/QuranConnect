@@ -71,3 +71,26 @@ class MobileLessonCompletion(models.Model):
         related_name="mobile_scholar_project_completion",
     )
     completed_at = models.DateTimeField(auto_now_add=True)
+
+
+class MobileLessonReview(models.Model):
+    """One verified review for one completed mobile lesson."""
+
+    completion = models.OneToOneField(
+        MobileLessonCompletion, on_delete=models.CASCADE, related_name="review",
+    )
+    rating = models.PositiveSmallIntegerField()
+    comment = models.CharField(max_length=1000, blank=True, default="")
+    notification = models.OneToOneField(
+        "notifications.Notification", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="mobile_lesson_review",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(rating__gte=1, rating__lte=5),
+                name="mobile_lesson_review_rating_range",
+            ),
+        ]

@@ -10,6 +10,7 @@ class Notification(models.Model):
         ("dispute", "Dispute"),
         ("verification", "Verification"),
         ("completion", "Lesson completion"),
+        ("review", "Scholar review"),
     ]
 
     user = models.ForeignKey(
