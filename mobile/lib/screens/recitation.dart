@@ -385,7 +385,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
             if (verse != null) ...[
               _Panel(tint: true, children: [
                 Row(children: [
-                  Expanded(child: Text(verse.reference, style: const TextStyle(
+                  Expanded(child: Text(verse.displayLabel, style: const TextStyle(
                     fontWeight: FontWeight.w700, color: quranBlue, fontSize: 17))),
                   TextButton(key: const Key('recitation-change'),
                     onPressed: _locked || _recording || _playing ? null : () {
@@ -489,14 +489,14 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
                   for (final candidate in detection.candidates) ...[
                     const SizedBox(height: 12),
                     _Panel(children: [
-                      Text('Surah ${candidate.surah} · Ayah ${candidate.ayah}', style: const TextStyle(
+                      Text(candidate.displayLabel, style: const TextStyle(
                         fontWeight: FontWeight.w700, color: quranBlue)),
                       const SizedBox(height: 8),
                       SelectableText(candidate.arabic, textDirection: TextDirection.rtl,
                         style: const TextStyle(fontSize: 23, height: 1.6, color: quranInk)),
                       FilledButton(key: Key('recitation-confirm-${candidate.surah}-${candidate.ayah}'),
                         onPressed: _locked || _playing ? null : () => _confirm(candidate),
-                        child: Text('Confirm ${candidate.reference}')),
+                        child: Text('Confirm ${candidate.chapterName} ${candidate.surah}:${candidate.ayah}')),
                     ]),
                   ],
                   if (detection.moreCandidates) const Text(
@@ -579,7 +579,7 @@ class _Feedback extends StatelessWidget {
       const Text('Recitation feedback', style: TextStyle(
         fontSize: 21, fontWeight: FontWeight.w800, color: quranInk)),
       const SizedBox(height: 8),
-      Text('Surah ${result.verse.surah} · Ayah ${result.verse.ayah}',
+      Text(result.verse.displayLabel,
         style: const TextStyle(color: quranBlue, fontWeight: FontWeight.w700)),
       const SizedBox(height: 12),
       if (score == null)

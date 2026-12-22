@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import '../api/json_api_client.dart';
+import 'surah_metadata.dart';
 
 const maxRecitationBytes = 6 * 1024 * 1024;
 
@@ -50,6 +51,9 @@ class RecitationVerse {
 
   final int surah, ayah;
   final String reference, arabic, excerpt;
+
+  String get chapterName => surahName(surah);
+  String get displayLabel => '$chapterName ($surah) · Ayah $ayah';
 }
 
 enum WordMatch { correct, wrong, missing, extra }
