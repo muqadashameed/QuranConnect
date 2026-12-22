@@ -236,17 +236,22 @@ def transcribe(wav_bytes):
         file=("recitation.wav", wav_bytes, "audio/wav"),
         model=model, language="ar", temperature=0.0, response_format="verbose_json",
     )
-    # Groq exposes Whisper's segment-level estimates in verbose JSON. Only
-    # abstain when every segment is both likely non-speech and low confidence.
+    # Groq exposes Whisper's segment-level estimates in verbose JSON. Abstain
+    # when all segments strongly suggest non-speech, even when the decoder
+    # confidently invents text. Moderate non-speech estimates additionally
+    # require low transcription confidence. Preserve mixed/uncertain speech.
     # Do not drop individual words/segments or infer a Tajweed score.
     segments = getattr(response, "segments", None)
     if isinstance(segments, (list, tuple)) and segments:
         def likely_non_speech(segment):
             get = segment.get if isinstance(segment, dict) else lambda key: getattr(segment, key, None)
             probability, confidence = get("no_speech_prob"), get("avg_logprob")
-            return (
-                isinstance(probability, (float, int)) and isinstance(confidence, (float, int))
-                and probability >= 0.8 and confidence <= -1.0
+            return isinstance(probability, (float, int)) and (
+                probability >= 0.95
+                or (
+                    probability >= 0.6 and isinstance(confidence, (float, int))
+                    and confidence <= -1.0
+                )
             )
         if all(likely_non_speech(segment) for segment in segments):
             return ""
@@ -332,10 +337,34 @@ def compare_words(expected, heard):
     return score, feedback
 
 
+# Exact, standalone non-Quran caption boilerplate seen in silent/noisy ASR
+# results. Do not filter ordinary Arabic words or delete parts of a recitation.
+# A genuinely spoken caption is also not a usable Quran recitation.
+_UNRELIABLE_CAPTIONS = (
+    "اشتركوا في القناة",
+    "اشترك في القناة",
+    "شكرا على المشاهدة",
+    "ترجمة نانسي قنقر",
+)
+
+
+def _is_caption_only(transcript):
+    heard = [_variants(word) for word in _tokens(transcript)]
+    for caption in _UNRELIABLE_CAPTIONS:
+        expected = [_variants(word) for word in _tokens(caption)]
+        if len(heard) == len(expected) and all(a & b for a, b in zip(heard, expected)):
+            return True
+    return False
+
+
 def _recognized_transcript(wav_bytes):
     transcript = transcribe(wav_bytes)
     if not isinstance(transcript, str) or len(transcript) > 4000:
         raise RecitationUnavailable("Invalid provider response.")
+    # No recognized Arabic speech or known caption artifacts: no verse scan,
+    # no displayed hallucinated transcript and no wording score.
+    if not _tokens(transcript) or _is_caption_only(transcript):
+        return ""
     return transcript.strip()
 
 

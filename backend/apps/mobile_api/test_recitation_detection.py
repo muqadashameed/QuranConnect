@@ -123,3 +123,24 @@ class DetectionTests(TestCase):
         self.assertEqual(result["status"], "no_match")
         self.assertFalse(result["more_candidates"])
         self.assertEqual(result["candidates"], [])
+
+    @patch(f"{SERVICE}._indexed_verses")
+    @patch(f"{SERVICE}.transcribe")
+    def test_caption_only_and_non_arabic_transcripts_skip_index(self, provider, index):
+        for caption in ("اشتركوا في القناة", "اِشْتَرِكُوا فِي الْقَنَاةِ!",
+                        "ترجمة نانسي قنقر", "شكراً على المشاهدة", "No speech"):
+            with self.subTest(caption=caption):
+                provider.return_value = caption
+                result = detect_recitation(wav_fixture())
+                self.assertEqual(result["status"], "no_transcript")
+                self.assertEqual(result["transcript"], "")
+                self.assertEqual(result["candidates"], [])
+        index.assert_not_called()
+
+    @patch(f"{SERVICE}._indexed_verses", return_value=[])
+    @patch(f"{SERVICE}.transcribe", return_value="كتاب علم اشتركوا في القناة")
+    def test_caption_substring_does_not_erase_other_recognized_words(self, provider, index):
+        result = detect_recitation(wav_fixture())
+        self.assertEqual(result["status"], "no_match")
+        self.assertEqual(result["transcript"], "كتاب علم اشتركوا في القناة")
+        index.assert_called_once()

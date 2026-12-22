@@ -120,6 +120,24 @@ void main() {
     expect(find.text('Listen to reference'), findsOneWidget);
   });
 
+  testWidgets('Unreliable speech prompts rerecording without a transcript or score', (tester) async {
+    final api = FakeRecitationApi()
+      ..detection = const RecitationDetection(status: 'no_transcript', transcript: '',
+        candidates: [], moreCandidates: false, token: 'signed-empty');
+    final audio = FakeRecitationAudio()..importedFormat = RecitationFormat.m4a;
+    audio.importedBytes = audio.bytes;
+    await openRecitation(tester, api, audio, manual: false);
+    await tap(tester, 'recitation-import');
+    await tap(tester, 'recitation-consent');
+    await tap(tester, 'recitation-detect');
+    expect(find.text('No reliable speech detected'), findsOneWidget);
+    expect(find.text('The recording may be silent, too quiet or unclear. Listen to it and record again in a quiet place.'), findsOneWidget);
+    expect(find.text('Recognized transcript'), findsNothing);
+    expect(key('recitation-manual'), findsNothing);
+    expect(key('recitation-score'), findsNothing);
+    expect(api.confirms, 0);
+  });
+
   testWidgets('No reliable match offers manual fallback without resending audio', (tester) async {
     final api = FakeRecitationApi()..detection = unmatchedFixture;
     final audio = FakeRecitationAudio()..importedFormat = RecitationFormat.mp3;

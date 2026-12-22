@@ -517,15 +517,17 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
               if (!_manual)
                 _Panel(key: _detectionKey, tint: true, children: [
                   Text(detection.status == 'matches' ? 'Possible verse matches' :
-                    detection.status == 'no_transcript' ? 'No Arabic transcript recognized' :
+                    detection.status == 'no_transcript' ? 'No reliable speech detected' :
                     'No reliable verse match', style: const TextStyle(
                       fontSize: 20, fontWeight: FontWeight.w700, color: quranInk)),
                   const SizedBox(height: 8),
                   Text(detection.status == 'matches'
                     ? 'Confirm the verse or passage you intended to recite. Recognition can be wrong.'
-                    : 'Listen to your recording first. Try recording closer to the microphone in a quiet place, or choose the intended verse manually.',
+                    : detection.status == 'no_transcript'
+                      ? 'The recording may be silent, too quiet or unclear. Listen to it and record again in a quiet place.'
+                      : 'Listen to your recording first. Try recording closer to the microphone in a quiet place, or choose the intended verse manually.',
                     style: const TextStyle(color: quranMuted, height: 1.5)),
-                  if (detection.transcript.trim().isNotEmpty) ...[
+                  if (detection.status != 'no_transcript' && detection.transcript.trim().isNotEmpty) ...[
                     const SizedBox(height: 12),
                     const Text('Recognized transcript', style: TextStyle(fontWeight: FontWeight.w600)),
                     SelectableText(detection.transcript, textDirection: TextDirection.rtl,
@@ -547,9 +549,10 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
                   if (detection.moreCandidates) const Text(
                     'More verses share similar wording. Choose manually if the intended verse is not shown.',
                     style: TextStyle(color: quranMuted)),
-                  TextButton(key: const Key('recitation-manual'),
-                    onPressed: _locked || _playing ? null : () => _chooseMode(true),
-                    child: const Text('Choose verse manually')),
+                  if (detection.status != 'no_transcript')
+                    TextButton(key: const Key('recitation-manual'),
+                      onPressed: _locked || _playing ? null : () => _chooseMode(true),
+                      child: const Text('Choose verse manually')),
                   TextButton(key: const Key('recitation-redetect'),
                     onPressed: _locked || _playing ? null : _redetect,
                     child: const Text('Detect again')),

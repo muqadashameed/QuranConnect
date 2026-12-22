@@ -255,6 +255,41 @@ class RecitationServiceTests(TestCase):
             )
             self.assertEqual(transcribe(wav_fixture()), "unreliable transcript")
 
+    def test_confident_decoder_cannot_override_very_high_no_speech(self):
+        client = Mock()
+        with patch.dict(os.environ, {"GROQ_API_KEY": "test-only-key"}, clear=True), patch.dict(
+            sys.modules, {"groq": SimpleNamespace(Groq=Mock(return_value=client))},
+        ):
+            for segment in (
+                {"no_speech_prob": 0.97, "avg_logprob": -0.1},
+                {"no_speech_prob": 0.71, "avg_logprob": -1.1},
+                {"no_speech_prob": 0.97},
+            ):
+                with self.subTest(segment=segment):
+                    client.audio.transcriptions.create.return_value = SimpleNamespace(
+                        text="اشتركوا في القناة", segments=[segment],
+                    )
+                    self.assertEqual(transcribe(wav_fixture()), "")
+            for segment in (
+                {"no_speech_prob": 0.71, "avg_logprob": -0.1},
+                {"no_speech_prob": 0.1, "avg_logprob": -1.5},
+                {"avg_logprob": -0.4},
+            ):
+                with self.subTest(segment=segment):
+                    client.audio.transcriptions.create.return_value = SimpleNamespace(
+                        text="كتاب علم", segments=[segment],
+                    )
+                    self.assertEqual(transcribe(wav_fixture()), "كتاب علم")
+
+    @patch(f"{SERVICE}.transcribe", return_value="اشتركوا في القناة")
+    @patch(f"{SERVICE}.get_verse", return_value=VERSE)
+    def test_caption_artifact_is_not_scored_in_manual_mode(self, lookup, provider):
+        result = analyze_recitation(2, 1, wav_fixture())
+        self.assertEqual(result["status"], "no_transcript")
+        self.assertEqual(result["transcript"], "")
+        self.assertIsNone(result["word_match_percent"])
+        self.assertEqual(result["words"], [])
+
     @patch(f"{SERVICE}.transcribe")
     @patch(f"{SERVICE}.get_verse", side_effect=VerseNotFound)
     def test_missing_verse_prevents_external_upload(self, lookup, provider):

@@ -83,10 +83,17 @@ Before recording/uploading, the mobile UI must explain that audio is sent to
 Groq for transcription and obtain the learner's consent. The API reconstructs
 PCM WAV without file metadata or the original filename; it does not send the
 selected verse or account details to the transcription provider. An energy gate rejects near-silent, DC-only or click-only audio before
-transcription (at least 200 ms of nontrivial AC activity). Groq is requested
-in verbose JSON format; when all available segments indicate high non-speech
-probability and low confidence, the service abstains without scoring. These
-heuristics do not prove speech quality or distinguish every background noise.
+transcription (at least 200 ms of nontrivial AC activity). Background noise may
+still reach Groq. Groq is requested in verbose JSON format; the service
+abstains when every segment has very high no-speech probability (>= 0.95)
+or both moderate no-speech probability (>= 0.6) and low confidence
+(avg_logprob <= -1.0). Exact standalone non-Quran caption artifacts (including
+the observed Arabic subscribe-to-channel and caption-credit phrases) and
+non-Arabic-only results are withheld as no_transcript before matching or
+scoring. Ordinary Arabic words within a larger transcript are not removed.
+These are conservative heuristics, not a calibrated voice activity detector:
+they cannot distinguish every background noise or every hallucination and
+should be checked on actual quiet and normal-volume recitations.
 The backend
 does not save the recording or result in a database or persistent media folder.
 Django may temporarily spool an uploaded file during the request. Compressed
