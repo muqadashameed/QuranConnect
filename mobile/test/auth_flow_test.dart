@@ -367,7 +367,7 @@ void main() {
     await _tapVisible(tester, 'recitation-load');
     expect(recitation.lastToken, 'fake-test-token');
     expect(recitation.lastSurah, 1);
-    expect(find.text('Quran 1:1'), findsOneWidget);
+    expect(find.text('Al-Fatihah (1) · Ayah 1'), findsOneWidget);
   });
 
   testWidgets('Student dashboard opens the authenticated AI Quran Tutor', (tester) async {
