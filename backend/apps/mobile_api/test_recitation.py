@@ -8,7 +8,7 @@ from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 from .recitation_service import RecitationUnavailable, VerseNotFound
-from .test_recitation_service import VERSE, wav_fixture
+from .test_recitation_service import VERSE, noise_wav, speech_like_wav
 
 ROOT = "/api/v1/recitation/"
 VIEW = "apps.mobile_api.recitation_views"
@@ -27,7 +27,7 @@ class RecitationEndpointTests(APITestCase):
     def upload(self, **overrides):
         payload = {
             "surah": 2, "ayah": 1, "consent": "true",
-            "audio_file": SimpleUploadedFile("practice.wav", wav_fixture(), "audio/wav"),
+            "audio_file": SimpleUploadedFile("practice.wav", speech_like_wav(), "audio/wav"),
         }
         payload.update(overrides)
         return self.client.post(ROOT + "analyze/", payload, format="multipart")
@@ -71,13 +71,20 @@ class RecitationEndpointTests(APITestCase):
         self.assertEqual(self.upload(consent="").status_code, 400)
         analyze.assert_not_called()
 
+    @patch(f"{SERVICE}.transcribe")
+    def test_noise_only_audio_rejected_before_manual_transcription(self, provider):
+        response = self.upload(audio_file=SimpleUploadedFile("noise.wav", noise_wav(), "audio/wav"))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("No clear voice detected", str(response.data["audio_file"]))
+        provider.assert_not_called()
+
     @patch(f"{VIEW}.analyze_recitation")
     def test_malformed_audio_does_not_reach_provider(self, analyze):
         response = self.upload(audio_file=SimpleUploadedFile("fake.wav", b"not wav", "audio/wav"))
         self.assertEqual(response.status_code, 400)
         analyze.assert_not_called()
 
-    @patch(f"{SERVICE}._decode_compressed", return_value=wav_fixture())
+    @patch(f"{SERVICE}._decode_compressed", return_value=speech_like_wav())
     @patch(f"{SERVICE}.transcribe", return_value="كتاب علم")
     @patch(f"{SERVICE}.get_verse", return_value=VERSE)
     def test_compressed_uploads_are_converted_before_provider(self, lookup, transcribe, decode):
@@ -88,7 +95,7 @@ class RecitationEndpointTests(APITestCase):
                 ))
                 self.assertEqual(response.status_code, 200)
                 decode.assert_called_with(b"encoded-audio", extension)
-                transcribe.assert_called_with(wav_fixture())
+                transcribe.assert_called_with(speech_like_wav())
         self.assertEqual(decode.call_count, 2)
 
     @patch(f"{SERVICE}._decode_compressed")
@@ -117,7 +124,7 @@ class RecitationEndpointTests(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["word_match_percent"], 100)
         self.assertEqual(response.data["verse"], VERSE)
-        transcribe.assert_called_once_with(wav_fixture())
+        transcribe.assert_called_once_with(speech_like_wav())
 
     @patch(f"{SERVICE}.transcribe", return_value="")
     @patch(f"{SERVICE}.get_verse", return_value=VERSE)
@@ -146,7 +153,7 @@ class AutomaticDetectionEndpointTests(APITestCase):
 
     def detect(self, **overrides):
         payload = {"consent": "true",
-                   "audio_file": SimpleUploadedFile("practice.wav", wav_fixture(), "audio/wav")}
+                   "audio_file": SimpleUploadedFile("practice.wav", speech_like_wav(), "audio/wav")}
         payload.update(overrides)
         return self.client.post(ROOT + "detect/", payload, format="multipart")
 
@@ -173,7 +180,7 @@ class AutomaticDetectionEndpointTests(APITestCase):
         self.assertEqual(confirmation.status_code, 200)
         self.assertEqual(confirmation.data["word_match_percent"], 100)
         self.assertEqual(confirmation.data["verse"], VERSE)
-        provider.assert_called_once_with(wav_fixture())
+        provider.assert_called_once_with(speech_like_wav())
 
     @patch(f"{SERVICE}.transcribe", return_value="كتاب علم نور قلم")
     @patch(f"{SERVICE}._indexed_verses")
@@ -233,6 +240,13 @@ class AutomaticDetectionEndpointTests(APITestCase):
         self.assertEqual(response.data["word_match_percent"], 100)
         transcribe.assert_not_called()
 
+    @patch(f"{SERVICE}.transcribe")
+    def test_noise_only_audio_rejected_before_automatic_transcription(self, provider):
+        response = self.detect(audio_file=SimpleUploadedFile("noise.wav", noise_wav(), "audio/wav"))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("No clear voice detected", str(response.data["audio_file"]))
+        provider.assert_not_called()
+
     @patch(f"{VIEW}.detect_recitation")
     def test_invalid_audio_does_not_reach_transcription(self, detect):
         response = self.detect(audio_file=SimpleUploadedFile("bad.wav", b"invalid", "audio/wav"))
@@ -247,7 +261,7 @@ class AutomaticDetectionEndpointTests(APITestCase):
         for _ in range(4):
             self.assertEqual(self.detect().status_code, 200)
         payload = {"surah": 2, "ayah": 1, "consent": "true",
-                   "audio_file": SimpleUploadedFile("practice.wav", wav_fixture(), "audio/wav")}
+                   "audio_file": SimpleUploadedFile("practice.wav", speech_like_wav(), "audio/wav")}
         self.assertEqual(self.client.post(ROOT + "analyze/", payload, format="multipart").status_code, 200)
         self.assertEqual(self.detect().status_code, 429)
         self.assertEqual(detect.call_count, 4)

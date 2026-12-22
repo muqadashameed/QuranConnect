@@ -14,7 +14,10 @@ to whisper-large-v3. MOBILE_AI_TUTOR_CHROMA_PATH selects the existing index.
 MP3 and M4A import also require the FFmpeg executable on the Django server.
 On macOS with Homebrew, install it once with `brew install ffmpeg`, then check
 `ffmpeg -version` in the same terminal used to start Django. WAV recording and
-upload work without FFmpeg. There are no new Python packages or migrations.
+upload work without FFmpeg. Install the local WebRTC voice activity detector
+from `requirements-mobile-dev.txt` (`python -m pip install -r requirements-mobile-dev.txt`).
+It is required for the recording endpoints; a missing detector fails closed
+without contacting Groq. There are no new database migrations.
 
 Run:
 
@@ -83,17 +86,25 @@ Before recording/uploading, the mobile UI must explain that audio is sent to
 Groq for transcription and obtain the learner's consent. The API reconstructs
 PCM WAV without file metadata or the original filename; it does not send the
 selected verse or account details to the transcription provider. An energy gate rejects near-silent, DC-only or click-only audio before
-transcription (at least 200 ms of nontrivial AC activity). Background noise may
-still reach Groq. Groq is requested in verbose JSON format; the service
+transcription (at least 200 ms of nontrivial AC activity). A second server-side
+voice-activity check uses WebRTC VAD mode 2 on 20 ms frames at 8/16 kHz.
+Both recorded and imported audio require 12 voiced frames within a 30-frame
+window (240 ms in 600 ms), and exceptionally flat RMS envelopes are rejected
+to catch sustained stationary noise. Audio goes through these checks locally
+on the server after upload and before Groq; no extra external request or audio
+storage is introduced. The detector uses a resampled copy, not the original
+waveform submitted to transcription. Groq is requested in verbose JSON format; the service
 abstains when every segment has very high no-speech probability (>= 0.95)
 or both moderate no-speech probability (>= 0.6) and low confidence
 (avg_logprob <= -1.0). Exact standalone non-Quran caption artifacts (including
 the observed Arabic subscribe-to-channel and caption-credit phrases) and
 non-Arabic-only results are withheld as no_transcript before matching or
 scoring. Ordinary Arabic words within a larger transcript are not removed.
-These are conservative heuristics, not a calibrated voice activity detector:
-they cannot distinguish every background noise or every hallucination and
-should be checked on actual quiet and normal-volume recitations.
+The thresholds are heuristic; WebRTC VAD is a speech activity classifier,
+not trained specifically for Quran recitation. Real speech can be missed and
+some noises or other speakers can be accepted. Test both quiet and normal
+recitation on real devices; preserve correct abstention rather than treating
+the detector as an acoustic quality or pronunciation score.
 The backend
 does not save the recording or result in a database or persistent media folder.
 Django may temporarily spool an uploaded file during the request. Compressed

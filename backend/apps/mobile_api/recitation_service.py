@@ -1,6 +1,7 @@
 """Opt-in recitation wording practice against an explicitly selected Quran verse."""
 
 from array import array
+from collections import deque
 import io
 import logging
 import os
@@ -148,17 +149,97 @@ def _decode_compressed(raw, extension):
     return stream.getvalue()
 
 
+def _vad_samples(pcm, source_rate):
+    """Return native-endian mono PCM at 8/16 kHz for the detector only.
+
+    Average adjacent samples when downsampling to avoid aliasing as far as
+    practical for this lightweight gate. No resampling of the uploaded
+    waveform used for transcription, and no FFmpeg dependency for WAV.
+    """
+    samples = array("h")
+    samples.frombytes(pcm)
+    if sys.byteorder != "little":
+        samples.byteswap()
+    rate = 8000 if source_rate < 16000 else 16000
+    if rate == source_rate:
+        return samples, rate
+    count = len(samples) * rate // source_rate
+    resampled = array("h")
+    for i in range(count):
+        start = i * source_rate // rate
+        end = (i + 1) * source_rate // rate
+        resampled.append(round(sum(samples[start:end]) / (end - start)))
+    return resampled, rate
+
+
+def _require_speech_activity(wav_bytes):
+    """Gate noise-only audio locally before either upload endpoint calls Groq.
+
+    WebRTC VAD mode 2 distinguishes speech-like activity from many kinds of
+    noise. Require at least 240 ms of voiced 20 ms frames within 600 ms,
+    rather than trusting a single positive frame (e.g. startup noise).
+    A very flat energy envelope is additional evidence of stationary noise.
+    These thresholds are heuristics, not a Tajweed or speech-quality score.
+    """
+    try:
+        import webrtcvad
+    except ImportError:
+        raise RecitationUnavailable("Voice activity detection is not configured.") from None
+
+    with wave.open(io.BytesIO(wav_bytes), "rb") as recording:
+        samples, rate = _vad_samples(
+            recording.readframes(recording.getnframes()), recording.getframerate(),
+        )
+
+    frame_size = rate // 50  # 20 ms
+    vad = webrtcvad.Vad(2)
+    voiced = deque(maxlen=30)
+    sustained = False
+    energy = []
+    try:
+        for offset in range(0, len(samples) - frame_size + 1, frame_size):
+            frame = samples[offset:offset + frame_size]
+            mean = sum(frame) / frame_size
+            energy.append(sum((sample - mean) ** 2 for sample in frame) / frame_size)
+            # Continue measuring the envelope even after a voiced window.
+            if not sustained:
+                voiced.append(vad.is_speech(frame.tobytes(), rate))
+                sustained = sum(voiced) >= 12
+    except Exception as exc:
+        logger.warning("Mobile voice activity detector unavailable (%s)", type(exc).__name__)
+        raise RecitationUnavailable() from None
+
+    # Loud steady noise can also fool VAD. Only veto an exceptionally flat
+    # envelope across active frames (middle 80% of RMS levels within ~10%).
+    # Ignore silent padding and do not impose a higher absolute loudness
+    # floor on quiet recitations.
+    active_energy = sorted(level for level in energy if level >= 20 ** 2)
+    stationary = False
+    if active_energy:
+        lower = active_energy[len(active_energy) // 10]
+        upper = active_energy[(len(active_energy) - 1) * 9 // 10]
+        stationary = upper <= lower * 1.21
+    if not sustained or stationary:
+        raise InvalidRecording(
+            "No clear voice detected. The recording may be silent or contain only background noise. "
+            "Please record again in a quiet place."
+        )
+
+
 def prepare_audio(upload):
-    """Accept only WAV, MP3 and M4A; return metadata-free PCM WAV."""
+    """Validate WAV/MP3/M4A and reject noise-only recordings before ASR."""
     extension = Path(upload.name).suffix.lower()
     if extension == ".wav":
-        return prepare_wav(upload)
-    if extension not in {".mp3", ".m4a"}:
+        wav_bytes = prepare_wav(upload)
+    elif extension in {".mp3", ".m4a"}:
+        raw = upload.read(MAX_AUDIO_BYTES + 1)
+        if not raw or len(raw) > MAX_AUDIO_BYTES:
+            raise InvalidRecording("Choose a recording up to 6 MiB.")
+        wav_bytes = _decode_compressed(raw, extension[1:])
+    else:
         raise InvalidRecording("Choose a WAV, MP3 or M4A recording.")
-    raw = upload.read(MAX_AUDIO_BYTES + 1)
-    if not raw or len(raw) > MAX_AUDIO_BYTES:
-        raise InvalidRecording("Choose a recording up to 6 MiB.")
-    return _decode_compressed(raw, extension[1:])
+    _require_speech_activity(wav_bytes)
+    return wav_bytes
 
 
 def _collection():

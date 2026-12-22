@@ -1,4 +1,6 @@
 import io
+import math
+import random
 import struct
 import os
 import sys
@@ -32,6 +34,35 @@ def wav_fixture(seconds=1, channels=1, width=2, rate=8000, silent=False):
         pattern = b"\x00" if silent else b"\x01\x01\xff\xfe"
         wav.writeframes((pattern * (size // len(pattern) + 1))[:size])
     return stream.getvalue()
+
+
+def pcm_wav(samples, rate=16000):
+    stream = io.BytesIO()
+    with wave.open(stream, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(rate)
+        wav.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+    return stream.getvalue()
+
+
+def speech_like_wav(rate=16000, seconds=2, amplitude=4000):
+    # Synthetic modulated harmonic fixture, not real recitation. It varies
+    # in energy and frequency bands to exercise the native voice detector.
+    samples = [
+        int(amplitude * (0.15 + 0.85 * math.sin(math.pi * i / rate * 3) ** 2) * (
+            0.5 * math.sin(2 * math.pi * 140 * i / rate)
+            + 0.3 * math.sin(2 * math.pi * 700 * i / rate)
+            + 0.2 * math.sin(2 * math.pi * 1260 * i / rate)
+        ))
+        for i in range(rate * seconds)
+    ]
+    return pcm_wav(samples, rate)
+
+
+def noise_wav(rate=16000, seconds=4, amplitude=250):
+    rng = random.Random(42)
+    return pcm_wav([rng.randint(-amplitude, amplitude) for _ in range(rate * seconds)], rate)
 
 
 class RecordingTests(TestCase):
@@ -92,6 +123,57 @@ def named_audio(name, raw):
     return audio
 
 
+class VoiceActivityTests(TestCase):
+    def test_mic_noise_passes_energy_gate_but_not_voice_gate(self):
+        for amplitude in (50, 250, 1000, 3000):
+            raw = noise_wav(amplitude=amplitude)
+            with self.subTest(amplitude=amplitude):
+                self.assertEqual(prepare_wav(io.BytesIO(raw)), raw)
+                with self.assertRaisesRegex(InvalidRecording, "No clear voice detected"):
+                    prepare_audio(named_audio("noise.wav", raw))
+
+    def test_stationary_noise_with_silent_padding_is_rejected(self):
+        rng = random.Random(42)
+        samples = [0] * 16000 + [rng.randint(-3000, 3000) for _ in range(48000)] + [0] * 16000
+        with self.assertRaisesRegex(InvalidRecording, "No clear voice detected"):
+            prepare_audio(named_audio("noise.wav", pcm_wav(samples)))
+
+    def test_stationary_electrical_hum_does_not_count_as_speech(self):
+        rate = 16000
+        hum = pcm_wav([int(800 * math.sin(2 * math.pi * 60 * i / rate))
+                       for i in range(rate * 4)], rate)
+        with self.assertRaisesRegex(InvalidRecording, "No clear voice detected"):
+            prepare_audio(named_audio("hum.wav", hum))
+
+    def test_voiced_fixtures_are_accepted_without_changing_audio(self):
+        for rate in (8000, 16000, 22050, 44100, 48000):
+            for amplitude in (500, 4000):
+                with self.subTest(rate=rate, amplitude=amplitude):
+                    raw = speech_like_wav(rate=rate, amplitude=amplitude)
+                    self.assertEqual(prepare_audio(named_audio("voice.wav", raw)), raw)
+
+    @patch.dict(sys.modules, {"webrtcvad": None})
+    def test_missing_detector_fails_closed(self):
+        with self.assertRaises(RecitationUnavailable):
+            prepare_audio(named_audio("voice.wav", speech_like_wav()))
+
+    @skipUnless(shutil.which("ffmpeg"), "FFmpeg is not installed")
+    def test_quiet_generated_speech_is_accepted(self):
+        filters = subprocess.check_output(["ffmpeg", "-hide_banner", "-filters"], text=True)
+        if " flite " not in filters:
+            self.skipTest("FFmpeg has no Flite speech synthesizer")
+        for volume in ("1", "0.03"):
+            pcm = subprocess.check_output([
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+                "-f", "lavfi", "-i", "flite=text='This is a test recording. Please listen to my voice.':voice=slt",
+                "-af", f"volume={volume}", "-ac", "1", "-ar", "16000",
+                "-f", "s16le", "pipe:1",
+            ], timeout=15)
+            raw = pcm_wav(struct.unpack(f"<{len(pcm) // 2}h", pcm))
+            with self.subTest(volume=volume):
+                self.assertEqual(prepare_audio(named_audio("voice.wav", raw)), raw)
+
+
 class CompressedRecordingTests(TestCase):
     @patch(f"{SERVICE}.shutil.which", return_value=None)
     def test_missing_decoder_is_unavailable(self, which):
@@ -118,11 +200,13 @@ class CompressedRecordingTests(TestCase):
     def test_real_mp3_and_m4a_are_decoded_to_clean_pcm(self):
         with tempfile.TemporaryDirectory() as directory:
             for extension in ("mp3", "m4a"):
-                # Generated tone, no Quran text or personal recording.
-                path = Path(directory) / f"tone.{extension}"
+                # Modulated harmonic fixture, no Quran text or personal recording.
+                source = Path(directory) / "voice.wav"
+                source.write_bytes(speech_like_wav())
+                path = Path(directory) / f"voice.{extension}"
                 subprocess.run(
                     ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
-                     "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+                     "-i", str(source),
                      "-ac", "2", "-metadata", "artist=fixture-person", str(path)],
                     check=True, timeout=15,
                 )
@@ -134,6 +218,20 @@ class CompressedRecordingTests(TestCase):
                     self.assertTrue(1 <= wav.getnframes() / 16000 <= 60)
                     self.assertTrue(any(wav.readframes(wav.getnframes())))
                     self.assertNotIn(b"fixture-person", result)
+
+    @skipUnless(shutil.which("ffmpeg"), "FFmpeg is not installed")
+    def test_noise_only_compressed_audio_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "noise.wav"
+            source.write_bytes(noise_wav())
+            for extension in ("mp3", "m4a"):
+                path = Path(directory) / f"noise.{extension}"
+                subprocess.run(
+                    ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+                     "-i", str(source), str(path)], check=True, timeout=15,
+                )
+                with self.subTest(extension=extension), self.assertRaises(InvalidRecording):
+                    prepare_audio(named_audio(path.name, path.read_bytes()))
 
     @skipUnless(shutil.which("ffmpeg"), "FFmpeg is not installed")
     def test_malformed_compressed_audio_is_rejected(self):
