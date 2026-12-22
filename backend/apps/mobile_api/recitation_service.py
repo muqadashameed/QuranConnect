@@ -4,6 +4,7 @@ from array import array
 from collections import deque
 import io
 import logging
+import math
 import os
 import shutil
 import subprocess
@@ -236,6 +237,45 @@ def _is_stationary_noise(energy, samples, rate):
     return upper <= lower * 1.35 ** 2 and not _has_periodic_voicing(samples, rate)
 
 
+def _speech_band_copy(samples, rate):
+    """Second-order 150 Hz high-pass on a detector-only copy.
+
+    Compare remaining AC power against the original to identify recordings
+    dominated by low-frequency microphone/room rumble. Do not alter the
+    recording played by the learner or sent for transcription.
+    """
+    omega = 2 * math.pi * 150 / rate
+    cosine = math.cos(omega)
+    alpha = math.sin(omega) / math.sqrt(2)
+    norm = 1 + alpha
+    b0 = (1 + cosine) / (2 * norm)
+    b1, b2 = -2 * b0, b0
+    a1, a2 = -2 * cosine / norm, (1 - alpha) / norm
+    previous, older = samples[0], samples[0]
+    last, before_last = 0.0, 0.0
+    filtered = array("h")
+    filtered_power = 0.0
+    for sample in samples:
+        value = (b0 * sample + b1 * previous + b2 * older
+                 - a1 * last - a2 * before_last)
+        older, previous = previous, sample
+        before_last, last = last, value
+        filtered_power += value * value
+        filtered.append(max(-32768, min(32767, round(value))))
+    total_power = sum(sample * sample for sample in samples) - sum(samples) ** 2 / len(samples)
+    return filtered, filtered_power / total_power if total_power > 0 else 0.0
+
+
+def _has_sustained_speech(samples, rate, detector):
+    frame_size = rate // 50
+    recent = deque(maxlen=30)
+    for offset in range(0, len(samples) - frame_size + 1, frame_size):
+        recent.append(detector.is_speech(samples[offset:offset + frame_size].tobytes(), rate))
+        if sum(recent) >= 12:
+            return True
+    return False
+
+
 def _require_speech_activity(wav_bytes):
     """Gate noise-only audio locally before either upload endpoint calls Groq.
 
@@ -275,7 +315,24 @@ def _require_speech_activity(wav_bytes):
 
     # Loud stationary noise can also fool VAD; smooth over compressed
     # frame variability and look for periodic voicing before rejecting.
-    if not sustained or _is_stationary_noise(energy, samples, rate):
+    rejected = not sustained or _is_stationary_noise(energy, samples, rate)
+    if not rejected:
+        try:
+            speech_band, remaining_power = _speech_band_copy(samples, rate)
+            # The real silent-emulator regression retained only ~17% of its
+            # power after high-pass filtering, and mode 2 misclassified the
+            # rumble as sustained speech. In this noise-dominated case only,
+            # require corroboration by stricter VAD on either the original
+            # or the high-passed copy. Quiet ordinary speech still uses mode 2.
+            if remaining_power < 0.25:
+                rejected = not (
+                    _has_sustained_speech(samples, rate, webrtcvad.Vad(3))
+                    or _has_sustained_speech(speech_band, rate, webrtcvad.Vad(3))
+                )
+        except Exception as exc:
+            logger.warning("Mobile rumble check unavailable (%s)", type(exc).__name__)
+            raise RecitationUnavailable() from None
+    if rejected:
         raise InvalidRecording(
             "No clear voice detected. The recording may be silent or contain only background noise. "
             "Please record again in a quiet place."

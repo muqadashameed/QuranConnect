@@ -14,7 +14,7 @@ from unittest import TestCase, skipUnless
 from unittest.mock import Mock, patch
 
 from .recitation_service import (
-    _is_stationary_noise, _vad_samples,
+    _has_sustained_speech, _is_stationary_noise, _speech_band_copy, _vad_samples,
     InvalidRecording, RecitationUnavailable, VerseNotFound, analyze_recitation,
     compare_words, get_verse, prepare_audio, prepare_wav, transcribe,
 )
@@ -149,6 +149,41 @@ class VoiceActivityTests(TestCase):
         samples = [0] * 16000 + [rng.randint(-3000, 3000) for _ in range(48000)] + [0] * 16000
         with self.assertRaisesRegex(InvalidRecording, "No clear voice detected"):
             prepare_audio(named_audio("noise.wav", pcm_wav(samples)))
+
+    def test_modulated_low_frequency_rumble_is_not_recitation(self):
+        # Reproduce the measured failure using a generated signal rather
+        # than retaining the learner's private microphone recording.
+        import webrtcvad
+        rate, amplitude = 16000, 220
+        rng = random.Random(345)
+        samples = []
+        for i in range(rate * 6):
+            t = i / rate
+            rumble = (0.7 * math.sin(2 * math.pi * 35 * t)
+                      + 0.4 * math.sin(2 * math.pi * 60 * t)
+                      + 0.35 * math.sin(2 * math.pi * 80 * t)
+                      + 0.1 * math.sin(2 * math.pi * 160 * t))
+            envelope = 0.45 + 0.55 * math.sin(2 * math.pi * 0.6 * t) ** 2
+            envelope += 1.2 * math.exp(-((t - 1.1) / 0.09) ** 2)
+            samples.append(round(amplitude * rumble * envelope + rng.gauss(0, amplitude * 0.025)))
+        raw = pcm_wav(samples, rate)
+        self.assertEqual(prepare_wav(io.BytesIO(raw)), raw)
+        with wave.open(io.BytesIO(raw), "rb") as wav:
+            signal, vad_rate = _vad_samples(wav.readframes(wav.getnframes()), rate)
+        _, remaining_power = _speech_band_copy(signal, vad_rate)
+        self.assertLess(remaining_power, 0.25)
+        self.assertTrue(_has_sustained_speech(signal, vad_rate, webrtcvad.Vad(2)))
+        self.assertFalse(_has_sustained_speech(signal, vad_rate, webrtcvad.Vad(3)))
+        with self.assertRaisesRegex(InvalidRecording, "No clear voice detected"):
+            prepare_audio(named_audio("rumble.wav", raw))
+
+    def test_quiet_voice_retains_speech_band_energy(self):
+        raw = speech_like_wav(amplitude=250)
+        with wave.open(io.BytesIO(raw), "rb") as wav:
+            signal, rate = _vad_samples(wav.readframes(wav.getnframes()), wav.getframerate())
+        _, remaining_power = _speech_band_copy(signal, rate)
+        self.assertGreater(remaining_power, 0.25)
+        self.assertEqual(prepare_audio(named_audio("quiet.wav", raw)), raw)
 
     def test_stationary_electrical_hum_does_not_count_as_speech(self):
         rate = 16000

@@ -94,7 +94,14 @@ to catch sustained stationary noise. For codec-induced short-frame variation,
 the detector also examines contiguous 100 ms active-energy blocks. A nearly
 constant smoothed envelope (middle 80% of RMS levels within 35%) is rejected
 only without repeatable pitch evidence in at least five 40 ms frames; the
-broader check therefore does not automatically reject sustained voiced audio. Audio goes through these checks locally
+broader check therefore does not automatically reject sustained voiced audio.
+Real emulator audio also exhibited modulated low-frequency rumble, which
+could pass mode 2 despite containing no intended speech. A second-order
+150 Hz high-pass on a detector-only copy estimates the remaining AC power.
+If less than 25% remains, require the same sustained-voice window from VAD
+mode 3 on either the original or high-passed copy before contacting Groq.
+Normal speech remains on mode 2; no additional absolute loudness minimum
+or filtering of the transcription audio is applied. Audio goes through these checks locally
 on the server after upload and before Groq; no extra external request or audio
 storage is introduced. The detector uses a resampled copy, not the original
 waveform submitted to transcription. Groq is requested in verbose JSON format; the service
