@@ -478,7 +478,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
                   const SizedBox(height: 8),
                   Text(detection.status == 'matches'
                     ? 'Confirm the verse you intended to recite. Recognition can be wrong.'
-                    : 'Try another recording or choose the intended verse manually.',
+                    : 'Listen to your recording first. Try recording closer to the microphone in a quiet place, or choose the intended verse manually.',
                     style: const TextStyle(color: quranMuted, height: 1.5)),
                   if (detection.transcript.trim().isNotEmpty) ...[
                     const SizedBox(height: 12),
@@ -583,7 +583,7 @@ class _Feedback extends StatelessWidget {
         style: const TextStyle(color: quranBlue, fontWeight: FontWeight.w700)),
       const SizedBox(height: 12),
       if (score == null)
-        const Text('No Arabic transcript was recognized. Try recording again in a quiet place.',
+        const Text('No reliable Arabic speech was recognized. Try recording closer to the microphone in a quiet place.',
           key: Key('recitation-no-transcript'), style: TextStyle(color: quranMuted, height: 1.5))
       else ...[
         Container(padding: const EdgeInsets.all(18),

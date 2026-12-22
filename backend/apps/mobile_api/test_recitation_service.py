@@ -1,4 +1,5 @@
 import io
+import struct
 import os
 import sys
 import shutil
@@ -27,7 +28,9 @@ def wav_fixture(seconds=1, channels=1, width=2, rate=8000, silent=False):
         wav.setnchannels(channels)
         wav.setsampwidth(width)
         wav.setframerate(rate)
-        wav.writeframes(bytes([0 if silent else 1]) * int(seconds * rate * channels * width))
+        size = int(seconds * rate * channels * width)
+        pattern = b"\x00" if silent else b"\x01\x01\xff\xfe"
+        wav.writeframes((pattern * (size // len(pattern) + 1))[:size])
     return stream.getvalue()
 
 
@@ -42,6 +45,31 @@ class RecordingTests(TestCase):
         for raw in (b"", b"not audio", wav_fixture()[:50], wav_fixture(silent=True)):
             with self.subTest(raw=raw[:10]), self.assertRaises(InvalidRecording):
                 prepare_wav(io.BytesIO(raw))
+
+    def test_near_silence_dc_offset_and_isolated_click_are_rejected(self):
+        samples = [
+            [1, -1] * 4000,
+            [500] * 8000,
+            [0] * 4000 + [30000] + [0] * 3999,
+        ]
+        for pcm in samples:
+            stream = io.BytesIO()
+            with wave.open(stream, "wb") as wav:
+                wav.setnchannels(1)
+                wav.setsampwidth(2)
+                wav.setframerate(8000)
+                wav.writeframes(struct.pack("<8000h", *pcm))
+            with self.assertRaisesRegex(InvalidRecording, "silent or too quiet"):
+                prepare_wav(io.BytesIO(stream.getvalue()))
+
+    def test_quiet_but_sustained_signal_is_accepted(self):
+        stream = io.BytesIO()
+        with wave.open(stream, "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(8000)
+            wav.writeframes(struct.pack("<8000h", *([25, -25] * 4000)))
+        self.assertEqual(prepare_wav(io.BytesIO(stream.getvalue())), stream.getvalue())
 
     def test_duration_and_format_limits(self):
         for raw in (wav_fixture(seconds=0.5), wav_fixture(seconds=61),
@@ -207,8 +235,25 @@ class RecitationServiceTests(TestCase):
             self.assertEqual(transcribe(wav), "كتاب")
         client.audio.transcriptions.create.assert_called_once_with(
             file=("recitation.wav", wav, "audio/wav"), model="whisper-large-v3",
-            language="ar", temperature=0.0, response_format="json",
+            language="ar", temperature=0.0, response_format="verbose_json",
         )
+
+    def test_high_no_speech_and_low_confidence_abstains(self):
+        client = Mock()
+        client.audio.transcriptions.create.return_value = SimpleNamespace(
+            text="unreliable transcript", segments=[
+                {"no_speech_prob": 0.96, "avg_logprob": -1.5},
+                SimpleNamespace(no_speech_prob=0.90, avg_logprob=-1.2),
+            ],
+        )
+        with patch.dict(os.environ, {"GROQ_API_KEY": "test-only-key"}, clear=True), patch.dict(
+            sys.modules, {"groq": SimpleNamespace(Groq=Mock(return_value=client))},
+        ):
+            self.assertEqual(transcribe(wav_fixture()), "")
+            client.audio.transcriptions.create.return_value.segments.append(
+                {"no_speech_prob": 0.05, "avg_logprob": -0.2},
+            )
+            self.assertEqual(transcribe(wav_fixture()), "unreliable transcript")
 
     @patch(f"{SERVICE}.transcribe")
     @patch(f"{SERVICE}.get_verse", side_effect=VerseNotFound)

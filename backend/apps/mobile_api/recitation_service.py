@@ -1,11 +1,13 @@
 """Opt-in recitation wording practice against an explicitly selected Quran verse."""
 
+from array import array
 import io
 import logging
 import os
 import shutil
 import subprocess
 import tempfile
+import sys
 import unicodedata
 import wave
 from pathlib import Path
@@ -35,6 +37,31 @@ class RecitationUnavailable(Exception):
     """The index or transcription provider is unavailable."""
 
 
+def _require_audio_activity(pcm, rate):
+    """Reject silence, near-silence, DC offset and isolated clicks before ASR.
+
+    This is an energy gate, not a voice or pronunciation classifier. Count
+    at least 200 ms of nontrivial AC energy in 50 ms windows.
+    """
+    samples = array("h")
+    samples.frombytes(pcm)
+    if sys.byteorder != "little":
+        samples.byteswap()
+    window = max(1, rate // 20)
+    active = 0
+    for offset in range(0, len(samples) - window + 1, window):
+        chunk = samples[offset:offset + window]
+        mean = sum(chunk) / window
+        variance = sum((sample - mean) ** 2 for sample in chunk) / window
+        if variance >= 20 ** 2:
+            active += 1
+            if active >= 4:
+                return
+    raise InvalidRecording(
+        "The recording is silent or too quiet. Try recording closer to the microphone."
+    )
+
+
 def prepare_wav(upload):
     """Validate and reconstruct bounded PCM audio, stripping file metadata."""
     raw = upload.read(MAX_AUDIO_BYTES + 1)
@@ -51,8 +78,9 @@ def prepare_wav(upload):
             if not rate <= frames <= MAX_SECONDS * rate:
                 raise InvalidRecording("Record between 1 and 60 seconds.")
             pcm = recording.readframes(frames)
-            if len(pcm) != frames * 2 or not any(pcm):
-                raise InvalidRecording("The recording is incomplete or silent.")
+            if len(pcm) != frames * 2:
+                raise InvalidRecording("The recording is incomplete.")
+            _require_audio_activity(pcm, rate)
         result = io.BytesIO()
         with wave.open(result, "wb") as clean:
             clean.setnchannels(1)
@@ -109,8 +137,7 @@ def _decode_compressed(raw, extension):
     rate = 16000
     if len(pcm) % 2 or not rate * 2 <= len(pcm) <= MAX_SECONDS * rate * 2:
         raise InvalidRecording("Record between 1 and 60 seconds.")
-    if not any(pcm):
-        raise InvalidRecording("The recording is silent.")
+    _require_audio_activity(pcm, rate)
     stream = io.BytesIO()
     with wave.open(stream, "wb") as clean:
         clean.setnchannels(1)
@@ -182,8 +209,22 @@ def transcribe(wav_bytes):
     client = Groq(api_key=key, timeout=25.0, max_retries=0)
     response = client.audio.transcriptions.create(
         file=("recitation.wav", wav_bytes, "audio/wav"),
-        model=model, language="ar", temperature=0.0, response_format="json",
+        model=model, language="ar", temperature=0.0, response_format="verbose_json",
     )
+    # Groq exposes Whisper's segment-level estimates in verbose JSON. Only
+    # abstain when every segment is both likely non-speech and low confidence.
+    # Do not drop individual words/segments or infer a Tajweed score.
+    segments = getattr(response, "segments", None)
+    if isinstance(segments, (list, tuple)) and segments:
+        def likely_non_speech(segment):
+            get = segment.get if isinstance(segment, dict) else lambda key: getattr(segment, key, None)
+            probability, confidence = get("no_speech_prob"), get("avg_logprob")
+            return (
+                isinstance(probability, (float, int)) and isinstance(confidence, (float, int))
+                and probability >= 0.8 and confidence <= -1.0
+            )
+        if all(likely_non_speech(segment) for segment in segments):
+            return ""
     return response.text
 
 
