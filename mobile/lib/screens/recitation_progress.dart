@@ -361,14 +361,20 @@ class _ProgressPanel extends StatelessWidget {
   final bool tinted;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: tinted ? quranTint : Colors.white,
-      border: Border.all(color: Theme.of(context).dividerColor),
+  Widget build(BuildContext context) => Material(
+    color: tinted ? quranTint : Colors.white,
+    shape: RoundedRectangleBorder(
+      side: BorderSide(color: Theme.of(context).dividerColor),
       borderRadius: BorderRadius.circular(16),
     ),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+    clipBehavior: Clip.antiAlias,
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    ),
   );
 }
 

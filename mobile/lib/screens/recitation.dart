@@ -378,7 +378,9 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
   Future<void> _saveToHistory(RecitationResult result) async {
     final historyToken = result.historyToken;
     if (_locked || _playing || _recording || historyToken == null ||
-        _savedHistoryToken == historyToken || _result != result) return;
+        _savedHistoryToken == historyToken || _result != result) {
+      return;
+    }
     _begin();
     setState(() { _historyError = null; _historyErrorToken = null; });
     try {
