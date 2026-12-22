@@ -184,6 +184,25 @@ class AutomaticDetectionEndpointTests(APITestCase):
         self.assertEqual(confirmation.data["verse"], VERSE)
         provider.assert_called_once_with(speech_like_wav())
 
+    @patch(f"{SERVICE}.transcribe", return_value="أعوذ بالله من الشيطان الرجيم بسم الله الرحمن الرحيم")
+    @patch(f"{SERVICE}._indexed_verses")
+    @patch(f"{VIEW}.get_verse")
+    def test_opening_taawwudh_basmala_detect_and_confirm(self, lookup, index, provider):
+        basmala = {**VERSE, "surah": 1, "ayah": 1, "reference": "Quran 1:1",
+                   "arabic": "بسم الله الرحمن الرحيم"}
+        lookup.return_value = basmala
+        index.return_value = [basmala]
+        detected = self.detect()
+        self.assertEqual(detected.status_code, 200)
+        self.assertEqual(detected.data["status"], "matches")
+        self.assertEqual(detected.data["candidates"], [basmala])
+        self.assertEqual(detected.data["transcript"], provider.return_value)
+        confirmed = self.confirm(detected.data["detection_token"], surah=1, ayah=1)
+        self.assertEqual(confirmed.status_code, 200)
+        self.assertEqual(confirmed.data["word_match_percent"], 100)
+        self.assertEqual(confirmed.data["transcript"], provider.return_value)
+        provider.assert_called_once()
+
     @patch(f"{SERVICE}.transcribe", return_value="كتاب علم نور قلم")
     @patch(f"{SERVICE}._indexed_verses")
     @patch(f"{SERVICE}.get_verse")
@@ -269,4 +288,5 @@ class AutomaticDetectionEndpointTests(APITestCase):
         self.assertEqual(self.client.post(ROOT + "analyze/", payload, format="multipart").status_code, 200)
         self.assertEqual(self.detect().status_code, 429)
         self.assertEqual(detect.call_count, 4)
+
 

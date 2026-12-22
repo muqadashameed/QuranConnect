@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 from .recitation_service import (
     RecitationUnavailable, _indexed_verses, detect_recitation, find_verse_candidates, get_passage, VerseNotFound,
+    result_from_transcript,
 )
 from .test_recitation_service import SERVICE, wav_fixture
 
@@ -20,6 +21,70 @@ class DetectionTests(TestCase):
         matches, more = find_verse_candidates("كتاب علم نور قلم", [near, exact])
         self.assertEqual(matches, [exact])
         self.assertFalse(more)
+
+    def test_real_basmala_with_opening_taawwudh_matches_al_fatihah(self):
+        basmala = verse(1, 1, "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ")
+        for transcript in (
+            "أعوذ بالله من الشيطان الرجيم بسم الله الرحمن الرحيم",
+            "أَعُوذُ بِاللَّهِ مِنَ الشَّيْطَانِ الرَّجِيمِ. بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ",
+            "اعوذ بالله من الشيطان الرجيم، بسم الله الرحمان الرحيم",
+            "بسم الله الرحمن الرحيم",
+        ):
+            with self.subTest(transcript=transcript):
+                self.assertEqual(find_verse_candidates(transcript, [basmala]), ([basmala], False))
+
+    def test_opening_is_ignored_for_contiguous_passage(self):
+        first, second = verse(1, 1, "بسم الله الرحمن الرحيم"), verse(1, 2, "الحمد لله رب العالمين")
+        transcript = "أعوذ بالله من الشيطان الرجيم بسم الله الرحمن الرحيم الحمد لله رب العالمين"
+        matches, more = find_verse_candidates(transcript, [second, first])
+        self.assertEqual([item["reference"] for item in matches], ["Quran 1:1-2"])
+        self.assertFalse(more)
+        self.assertEqual(result_from_transcript(matches[0], transcript)["word_match_percent"], 100)
+
+    def test_only_exact_initial_opening_is_excluded(self):
+        basmala = verse(1, 1, "بسم الله الرحمن الرحيم")
+        for transcript in (
+            "أعوذ بالله من الشيطان الرجيم",
+            "أعوذ بالله من الشيطان بسم الله الرحمن الرحيم",
+            "بسم الله الرحمن الرحيم أعوذ بالله من الشيطان الرجيم",
+            "أعوذ بالله من الشيطان الرجيم أعوذ بالله من الشيطان الرجيم بسم الله الرحمن الرحيم",
+            "أعوذ بالله من الشيطان الرجيم كلام لا يطابق الآية",
+        ):
+            with self.subTest(transcript=transcript):
+                self.assertEqual(find_verse_candidates(transcript, [basmala]), ([], False))
+
+    def test_near_match_compares_only_verse_after_opening(self):
+        likely = verse(2, 2, "كتاب علم نور قلم")
+        transcript = "أعوذ بالله من الشيطان الرجيم كتاب علم نور بيت"
+        self.assertEqual(find_verse_candidates(transcript, [likely]), ([likely], False))
+
+    def test_manual_score_excludes_opening_but_preserves_original_transcript(self):
+        basmala = verse(1, 1, "بسم الله الرحمن الرحيم")
+        transcript = "أعوذ بالله من الشيطان الرجيم بسم الله الرحمن الرحيم"
+        result = result_from_transcript(basmala, transcript)
+        self.assertEqual(result["transcript"], transcript)
+        self.assertEqual(result["word_match_percent"], 100)
+        self.assertEqual(len(result["words"]), 4)
+        self.assertTrue(all(word["status"] == "correct" for word in result["words"]))
+        self.assertIn("not counted", result["disclaimer"])
+        # A wrong or missing verse word is still penalized.
+        wrong = result_from_transcript(basmala, transcript.replace("الرحيم", "العليم"))
+        self.assertEqual(wrong["word_match_percent"], 75)
+        opening_only = result_from_transcript(basmala, "أعوذ بالله من الشيطان الرجيم")
+        self.assertIsNone(opening_only["word_match_percent"])
+        self.assertEqual(opening_only["status"], "no_transcript")
+        self.assertIn("Only the opening invocation", opening_only["disclaimer"])
+
+    @patch(f"{SERVICE}._indexed_verses")
+    @patch(f"{SERVICE}.transcribe", return_value="أعوذ بالله من الشيطان الرجيم بسم الله الرحمن الرحيم")
+    def test_detector_preserves_full_transcript_with_basmala_candidate(self, provider, index):
+        basmala = verse(1, 1, "بسم الله الرحمن الرحيم")
+        index.return_value = [basmala]
+        result = detect_recitation(wav_fixture())
+        self.assertEqual(result["status"], "matches")
+        self.assertEqual(result["candidates"], [basmala])
+        self.assertEqual(result["transcript"], provider.return_value)
+        provider.assert_called_once_with(wav_fixture())
 
     def test_identical_verses_are_not_disambiguated_arbitrarily(self):
         records = [verse(8, n, "كتاب علم") for n in range(7, 0, -1)]
@@ -144,3 +209,4 @@ class DetectionTests(TestCase):
         self.assertEqual(result["status"], "no_match")
         self.assertEqual(result["transcript"], "كتاب علم اشتركوا في القناة")
         index.assert_called_once()
+

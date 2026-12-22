@@ -82,6 +82,14 @@ confirmation. Automatic mode supports up to ten consecutive ayahs within one Sur
 up to 300 recognized words. Multi-ayah detection requires every complete
 normalized ayah in order; it does not guess gaps, partial passages, or
 cross-surah boundaries. Manual practice remains single-ayah.
+When a recording starts with the standard ta'awwudh (أعوذ بالله من الشيطان الرجيم),
+automatic matching and confirmed/manual wording analysis exclude that one
+exact normalized opening invocation. The complete recognized transcript is
+still displayed and signed unchanged, and the feedback explains the exclusion.
+The basmala remains part of the verse when recited (for example Quran 1:1).
+An opening invocation alone never produces a verse candidate or wording score;
+partial invocations, repeated invocations, and phrases elsewhere are not
+silently removed. All existing verse-match thresholds remain unchanged.
 The original indexed Arabic is displayed; the alignment removes vocalization
 marks for comparison and tolerates common Uthmani/standard spelling variants.
 The percentage is the number of matching words divided by the number of aligned
@@ -132,4 +140,5 @@ retention is governed by the provider's policy and account configuration; do not
 promise zero retention. Production requires HTTPS, ingress body-size limits,
 privacy/consent review, and stronger shared rate limiting. These are local
 development settings, not deployment settings.
+
 

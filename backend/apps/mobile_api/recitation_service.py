@@ -470,12 +470,39 @@ def _recognized_transcript(wav_bytes):
     return transcript.strip()
 
 
+# The standard opening ta'awwudh is commonly recited before the ayah.
+# It is not part of the intended verse. Only ignore one exact normalized
+# prefix, not a similar phrase, a later occurrence, or the basmala.
+_OPENING_INVOCATION = "أعوذ بالله من الشيطان الرجيم"
+
+
+def _without_opening_invocation(transcript):
+    """Return wording for matching and whether the opening was excluded."""
+    words = _tokens(transcript)
+    if len(words) > MAX_WORDS:
+        raise RecitationUnavailable("Unsupported transcript length.")
+    opening = _tokens(_OPENING_INVOCATION)
+    if len(words) >= len(opening) and all(
+        _variants(word) & _variants(expected)
+        for word, expected in zip(words, opening)
+    ):
+        return " ".join(words[len(opening):]), True
+    return transcript, False
+
+
 def result_from_transcript(verse, transcript):
-    score, words = compare_words(verse["arabic"], transcript)
+    verse_text, opening_excluded = _without_opening_invocation(transcript)
+    score, words = compare_words(verse["arabic"], verse_text)
+    disclaimer = DISCLAIMER
+    if opening_excluded:
+        if score is None:
+            disclaimer = "Only the opening invocation (ta'awwudh) was recognized. Recite the ayah after it. " + disclaimer
+        else:
+            disclaimer = "The opening invocation (ta'awwudh) is not counted in the word match. " + disclaimer
     return {
         "status": "analyzed" if score is not None else "no_transcript",
         "verse": verse, "transcript": transcript,
-        "word_match_percent": score, "words": words, "disclaimer": DISCLAIMER,
+        "word_match_percent": score, "words": words, "disclaimer": disclaimer,
     }
 
 
@@ -539,11 +566,10 @@ def _indexed_verses():
 
 def find_verse_candidates(transcript, verses):
     """Prefer whole-verse matches; offer conservative near matches, never certainty."""
-    heard = [_variants(word) for word in _tokens(transcript)]
+    verse_text, _ = _without_opening_invocation(transcript)
+    heard = [_variants(word) for word in _tokens(verse_text)]
     if not heard:
         return [], False
-    if len(heard) > MAX_WORDS:
-        raise RecitationUnavailable("Unsupported transcript length.")
     heard_forms = set().union(*heard)
     exact, near = [], []
     indexed = {(verse["surah"], verse["ayah"]): verse for verse in verses}
@@ -565,7 +591,7 @@ def find_verse_candidates(transcript, verses):
         overlap = sum(bool(forms & heard_forms) for forms in expected)
         if overlap < 3 or overlap * 100 < 70 * longest:
             continue
-        score, words = compare_words(verse["arabic"], transcript)
+        score, words = compare_words(verse["arabic"], verse_text)
         matched = sum(word["status"] == "correct" for word in words)
         if score is not None and score >= 70 and matched >= 3:
             near.append((score, verse))
@@ -618,4 +644,5 @@ def detect_recitation(wav_bytes):
     except Exception as exc:
         logger.warning("Mobile recitation detection unavailable (%s)", type(exc).__name__)
         raise RecitationUnavailable() from None
+
 
