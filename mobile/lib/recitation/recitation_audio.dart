@@ -31,10 +31,9 @@ typedef RecitationFilePicker = Future<FilePickerResult?> Function({
 /// especially when navigating away during a permission or recording request.
 class DeviceRecitationAudio implements RecitationAudio {
   DeviceRecitationAudio({
-    RecitationFilePicker? pickFiles,
+    this._pickFiles,
     Future<Directory> Function()? temporaryDirectory,
-  }) : _pickFiles = pickFiles,
-       _temporaryDirectory = temporaryDirectory ?? getTemporaryDirectory;
+  }) : _temporaryDirectory = temporaryDirectory ?? getTemporaryDirectory;
 
   final RecitationFilePicker? _pickFiles;
   final Future<Directory> Function() _temporaryDirectory;
