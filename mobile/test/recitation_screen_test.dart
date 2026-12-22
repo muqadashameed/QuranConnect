@@ -87,6 +87,37 @@ void main() {
     expect(api.confirms, 1);
     expect(api.uploads, 0);
     expect(key('recitation-score'), findsOneWidget);
+    await tap(tester, 'recitation-reference-2');
+    expect(audio.referenceAyah, 2);
+    expect(api.uploads, 0);
+    await tap(tester, 'recitation-reference-2');
+  });
+
+  testWidgets('Reference playback works without an upload and can be stopped', (tester) async {
+    final api = FakeRecitationApi();
+    final audio = FakeRecitationAudio();
+    await openRecitation(tester, api, audio);
+    await tap(tester, 'recitation-load');
+    await tap(tester, 'recitation-reference-1');
+    expect(audio.referencePlays, 1);
+    expect(audio.referenceSurah, 1);
+    expect(audio.referenceAyah, 1);
+    expect(api.uploads, 0);
+    expect(tester.widget<FilledButton>(key('recitation-record')).onPressed, isNull);
+    await tap(tester, 'recitation-reference-1');
+    expect(audio.playbackStops, 1);
+    expect(find.text('Listen to reference'), findsOneWidget);
+    expect(tester.widget<FilledButton>(key('recitation-record')).onPressed, isNotNull);
+  });
+
+  testWidgets('Reference playback error remains recoverable', (tester) async {
+    final audio = FakeRecitationAudio()
+      ..referenceError = const AuthException('Reference unavailable.');
+    await openRecitation(tester, FakeRecitationApi(), audio);
+    await tap(tester, 'recitation-load');
+    await tap(tester, 'recitation-reference-1');
+    expect(find.text('Reference unavailable.'), findsOneWidget);
+    expect(find.text('Listen to reference'), findsOneWidget);
   });
 
   testWidgets('No reliable match offers manual fallback without resending audio', (tester) async {

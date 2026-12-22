@@ -85,7 +85,9 @@ class FakeRecitationApi implements RecitationApi {
 class FakeRecitationAudio implements RecitationAudio {
   final bytes = Uint8List(128);
   int starts = 0, stops = 0, plays = 0, playbackStops = 0, discards = 0, disposals = 0;
-  AuthException? startError, importError;
+  AuthException? startError, importError, referenceError;
+  int referencePlays = 0;
+  int? referenceSurah, referenceAyah;
   Uint8List? importedBytes;
   RecitationFormat importedFormat = RecitationFormat.wav;
   int imports = 0;
@@ -110,6 +112,14 @@ class FakeRecitationAudio implements RecitationAudio {
   @override
   Future<void> play(void Function() onComplete) async {
     plays++;
+    completePlayback = onComplete;
+  }
+  @override
+  Future<void> playReference(int surah, int ayah, void Function() onComplete) async {
+    referencePlays++;
+    referenceSurah = surah;
+    referenceAyah = ayah;
+    if (referenceError case final error?) throw error;
     completePlayback = onComplete;
   }
   @override

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/json_api_client.dart';
 import '../recitation/recitation_api.dart';
 import '../recitation/recitation_audio.dart';
+import '../recitation/recitation_reference.dart';
 import '../theme.dart';
 
 class RecitationScreen extends StatefulWidget {
@@ -36,6 +37,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
   Uint8List? _bytes;
   String? _error;
   int _seconds = 0;
+  int? _referenceAyah;
   bool _recording = false, _playing = false, _consent = false;
   bool _imported = false;
   RecitationFormat _format = RecitationFormat.wav;
@@ -90,6 +92,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
         _expired = true;
         _recording = false;
         _playing = false;
+        _referenceAyah = null;
         _bytes = null;
         _result = null;
         _detection = null;
@@ -238,12 +241,12 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
   }
 
   Future<void> _togglePlayback() async {
-    if (_locked || _recording || _bytes == null) return;
+    if (_locked || _recording || (_bytes == null && !_playing)) return;
     _begin();
     try {
       if (_playing) {
         await _audio.stopPlayback();
-        if (mounted) setState(() => _playing = false);
+        if (mounted) setState(() { _playing = false; _referenceAyah = null; });
       } else {
         setState(() => _playing = true);
         await _audio.play(() {
@@ -255,8 +258,32 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
         }
       }
     } catch (error) {
-      if (mounted) setState(() => _playing = false);
+      if (mounted) setState(() { _playing = false; _referenceAyah = null; });
       _handleError(error, 'Could not play the recording.');
+    } finally {
+      _finish();
+    }
+  }
+
+  Future<void> _toggleReferencePlayback(RecitationVerse verse, int ayah) async {
+    if (_locked || _recording || (_playing && _referenceAyah != ayah)) return;
+    if (_playing) {
+      await _togglePlayback();
+      return;
+    }
+    _begin();
+    setState(() { _playing = true; _referenceAyah = ayah; });
+    try {
+      await _audio.playReference(verse.surah, ayah, () {
+        if (mounted) setState(() { _playing = false; _referenceAyah = null; });
+      });
+      if (_background) {
+        await _audio.stopPlayback();
+        if (mounted) setState(() { _playing = false; _referenceAyah = null; });
+      }
+    } catch (error) {
+      if (mounted) setState(() { _playing = false; _referenceAyah = null; });
+      _handleError(error, 'Could not play the reference recitation. Check your internet connection.');
     } finally {
       _finish();
     }
@@ -267,7 +294,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
     _timer?.cancel();
     _begin();
     setState(() {
-      _recording = false; _playing = false; _bytes = null;
+      _recording = false; _playing = false; _referenceAyah = null; _bytes = null;
       _result = null; _detection = null; _consent = false; _seconds = 0; _imported = false; _format = RecitationFormat.wav;
       if (changeVerse || !_manual) _verse = null;
     });
@@ -339,6 +366,23 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
     }
   }
 
+  Widget _referenceControls(RecitationVerse verse) => _Panel(children: [
+    const Text('Reference recitation · $referenceReciter',
+      style: TextStyle(fontWeight: FontWeight.w600, color: quranInk)),
+    const Text('Audio from EveryAyah · internet required',
+      style: TextStyle(color: quranMuted, fontSize: 12)),
+    const SizedBox(height: 8),
+    Wrap(spacing: 8, runSpacing: 4, children: [
+      for (var ayah = verse.ayah; ayah <= verse.lastAyah; ayah++)
+        OutlinedButton.icon(key: Key('recitation-reference-$ayah'),
+          onPressed: _locked || _recording || (_playing && _referenceAyah != ayah)
+            ? null : () => _toggleReferencePlayback(verse, ayah),
+          icon: Icon(_referenceAyah == ayah ? Icons.stop_circle_outlined : Icons.play_circle_outline),
+          label: Text(_referenceAyah == ayah ? 'Stop reference' :
+            verse.endAyah == null ? 'Listen to reference' : 'Listen to ayah $ayah')),
+    ]),
+  ]);
+
   @override
   Widget build(BuildContext context) {
     final verse = _verse;
@@ -401,6 +445,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
                 SelectableText(verse.arabic, textDirection: TextDirection.rtl,
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 30, height: 1.8, color: quranInk)),
+                if (result == null) _referenceControls(verse),
                 ExpansionTile(tilePadding: EdgeInsets.zero, title: const Text('Verse excerpt'),
                   children: [SelectableText(verse.excerpt, style: const TextStyle(
                     color: quranMuted, height: 1.45))]),
@@ -435,7 +480,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
                 if (_bytes == null && !_recording) ...[
                   const SizedBox(height: 10),
                   OutlinedButton.icon(key: const Key('recitation-import'),
-                    onPressed: _locked ? null : _importRecording,
+                    onPressed: _locked || _playing ? null : _importRecording,
                     icon: const Icon(Icons.upload_file),
                     label: const Text('Upload recording')),
                   const Text('WAV, MP3 or M4A · up to 6 MiB',
@@ -444,9 +489,9 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
                 if (_bytes != null && !_recording) ...[
                   const SizedBox(height: 10),
                   OutlinedButton.icon(key: const Key('recitation-play'),
-                    onPressed: _locked ? null : _togglePlayback,
-                    icon: Icon(_playing ? Icons.stop_circle_outlined : Icons.play_circle_outline),
-                    label: Text(_playing ? 'Stop playback' : 'Listen to recording')),
+                    onPressed: _locked || _referenceAyah != null ? null : _togglePlayback,
+                    icon: Icon(_playing && _referenceAyah == null ? Icons.stop_circle_outlined : Icons.play_circle_outline),
+                    label: Text(_playing && _referenceAyah == null ? 'Stop playback' : 'Listen to recording')),
                 ],
                 if (_recording || _bytes != null)
                   TextButton.icon(key: const Key('recitation-discard'),
@@ -525,7 +570,11 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
             ],
             if (result != null) ...[
               const SizedBox(height: 20),
-              _Feedback(key: _feedbackKey, result: result),
+              Column(key: _feedbackKey, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                _referenceControls(result.verse),
+                const SizedBox(height: 12),
+                _Feedback(result: result),
+              ]),
             ],
             const SizedBox(height: 20),
             const Text('This tool compares recognized wording, not Tajweed pronunciation rules. Ask a qualified scholar to assess articulation and recitation.',
@@ -570,7 +619,7 @@ Color _color(WordMatch match) => switch (match) {
 };
 
 class _Feedback extends StatelessWidget {
-  const _Feedback({super.key, required this.result});
+  const _Feedback({required this.result});
   final RecitationResult result;
   @override
   Widget build(BuildContext context) {

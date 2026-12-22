@@ -10,12 +10,14 @@ import 'package:record/record.dart';
 import '../api/json_api_client.dart';
 import 'imported_wav.dart';
 import 'recitation_api.dart';
+import 'recitation_reference.dart';
 
 abstract interface class RecitationAudio {
   Future<void> start();
   Future<Uint8List> stop();
   Future<RecitationClip?> importRecording();
   Future<void> play(void Function() onComplete);
+  Future<void> playReference(int surah, int ayah, void Function() onComplete);
   Future<void> stopPlayback();
   Future<void> discard();
   Future<void> dispose();
@@ -188,18 +190,31 @@ class DeviceRecitationAudio implements RecitationAudio {
     if (_closed || _recording || path == null) {
       throw const AuthException('Record a verse first.');
     }
+    await _playSource(DeviceFileSource(path, mimeType: _format.mimeType), onComplete);
+  });
+
+  @override
+  Future<void> playReference(int surah, int ayah, void Function() onComplete) => _run(() async {
+    if (_closed || _recording) {
+      throw const AuthException('Stop recording before playing a reference.');
+    }
+    final uri = referenceRecitationUri(surah, ayah);
+    await _playSource(UrlSource(uri.toString(), mimeType: 'audio/mpeg'), onComplete);
+  });
+
+  Future<void> _playSource(Source source, void Function() onComplete) async {
     await _stopPlaying();
     final player = _player ??= AudioPlayer();
     _completion = player.onPlayerComplete.listen((_) => onComplete(),
       onError: (Object _) => onComplete());
     try {
-      await player.play(DeviceFileSource(path, mimeType: _format.mimeType));
+      await player.play(source);
     } catch (_) {
       await _completion?.cancel();
       _completion = null;
       rethrow;
     }
-  });
+  }
 
   @override
   Future<void> stopPlayback() => _run(_stopPlaying);

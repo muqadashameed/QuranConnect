@@ -328,12 +328,14 @@ Fully stop and relaunch the app after adding native plugins.
 2. Automatic detection is the default. Start with a recording or upload a file;
    choose **Choose verse manually** if you want to select the verse first.
    For manual practice, enter a surah and ayah number and load the verse.
-3. Start recording and allow the microphone. Recite one ayah,
+3. Start recording and allow the microphone. Recite one ayah or, in automatic
+   mode, up to ten complete consecutive ayahs from the same Surah;
    stop after at least a second. The app stops at 55 seconds, leaving
    headroom under the backend 60-second limit. Enable emulator host mic
    input and grant macOS microphone access if needed.
 4. Listen to the recording, check consent and select **Detect verse**. Check
-   the suggested references and Arabic text, then confirm the intended verse.
+   the named Surah, ayah or ayah range, and Arabic text; then confirm the intended
+   verse or passage. A multi-ayah candidate requires an exact normalized match.
    Multiple identical or similar verses can be suggested. If there is no match,
    choose the intended verse manually without uploading again, or detect again
    with fresh consent. Manual practice uses **Analyze recitation** directly.
@@ -342,7 +344,8 @@ Fully stop and relaunch the app after adding native plugins.
 5. Discard clears old audio, detection, consent and feedback. For automatic
    detection, **Change verse** returns to the existing suggestions without
    another audio upload. Confirmation tokens expire after ten minutes.
-   Deny microphone access and verify recovery. An upload failure requires
+   Deny microphone access and verify recovery. Test silence, very quiet audio,
+   a recording with an isolated click, unclear speech and a normal recording. An upload failure requires
    renewed consent before retrying; no automatic retries.
 
 The app requests mono 16-bit PCM WAV at 16 kHz. Android minimum SDK is 24,
@@ -387,6 +390,19 @@ cancellation, consent and analysis on both platforms. The backend requires
 FFmpeg for compressed imports; missing FFmpeg returns a recoverable
 service-unavailable error, without sending the audio to Groq.
 
+
+### Reference recitation
+
+Load an ayah manually or confirm an automatic detection result. Tap **Listen
+to reference** (or **Listen to ayah N** for a multi-ayah passage) to hear
+Mishary Rashid Alafasy's per-ayah MP3 from [EveryAyah](https://everyayah.com/recitations_ayat.html).
+Playback requires internet; it uses a fixed HTTPS source determined by the
+canonical Surah and ayah numbers, with no recording, transcript or session token
+sent to that service. Reference playback and microphone recording are mutually
+exclusive. Stop playback, then compare with your own saved recording. Audio is
+not bundled or redistributed by this app; confirm third-party playback terms
+and availability before production release. Chapter names and ayah counts
+follow [Quran.com](https://quran.com/surahs).
 
 Automatic detection works against the configured Quran index, not a
 generative prediction of the verse. It may be ambiguous or miss poor
