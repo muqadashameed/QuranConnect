@@ -410,3 +410,36 @@ transcriptions. Confirming an ayah sends only the selected numbers and the
 signed detection token, not another audio file. Test a known verse, repeated
 wording, no match, manual fallback, expired confirmation and changing or
 discarding the recording. The app retains no persistent detection history.
+
+## Recitation history and My Quran Progress
+
+After a scored manual or automatically confirmed recitation, select
+**Save to practice history** if you want to keep the practice summary.
+The backend verifies the signed result and saves one logical attempt;
+retrying the same save after a network error does not create duplicates.
+A save token expires after 15 minutes. Recording, detection, silence,
+unscored results and opening feedback do not create history.
+
+On the student dashboard, open **My Quran Progress** to view saved attempts,
+distinct ayahs practiced, the average and best recognized-word match, the
+current and longest practice streaks, a seven-day score chart and canonical
+expected words needing review over the last 30 days. Scores measure recognized
+wording, not Tajweed, memorization, or mastery. History is paginated, newest
+first. Use **Practice again** to preselect a single verse or return to automatic
+detection for a multi-ayah passage. Use **Delete** to confirm permanent removal
+of an attempt and recalculate the statistics.
+
+The time zone defaults to UTC; select **Time zone → Use Pakistan time** or
+enter another IANA time-zone name for weekly progress and streaks. The
+selection is retained during the current signed-in session; individual history
+timestamps are displayed in the device's local time. Recordings and transcripts
+are not retained in practice history. Only saved summaries are stored by the
+backend. Earlier results are not backfilled.
+
+Requires the backend migration `mobile_api.0007_mobilerecitationattempt`.
+See [the history API guide](../backend/MOBILE_RECITATION_PROGRESS.md).
+No new mobile packages are required. Verify authenticated flows, optional
+save, empty history, manual and automatic results, deleting an attempt,
+time-zone changes, pagination and unauthorized-session handling with
+`flutter analyze` and `flutter test`, then repeat the save/reload/delete
+workflow on an emulator or physical device.

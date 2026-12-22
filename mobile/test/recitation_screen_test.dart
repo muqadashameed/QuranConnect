@@ -37,6 +37,29 @@ bool analyzeEnabled(WidgetTester tester) =>
   tester.widget<FilledButton>(key('recitation-analyze')).onPressed != null;
 
 void main() {
+  testWidgets('Practice history is opt-in; retry saves the same signed result once', (tester) async {
+    final api = FakeRecitationApi()
+      ..result = const RecitationResult(verse: verseFixture,
+        transcript: 'كتاب نور', wordMatchPercent: 50, words: [
+          RecitationWord(expected: 'كتاب', heard: 'كتاب', match: WordMatch.correct),
+          RecitationWord(expected: 'علم', heard: 'نور', match: WordMatch.wrong),
+        ], disclaimer: 'Recognized wording only.', historyToken: 'signed-history')
+      ..saveError = const AuthException('Try saving again.');
+    await openRecitation(tester, api, FakeRecitationAudio());
+    await recordVerse(tester);
+    await tap(tester, 'recitation-consent');
+    await tap(tester, 'recitation-analyze');
+    expect(api.saveTokens, isEmpty);
+    await tap(tester, 'recitation-save-history');
+    expect(find.text('Try saving again.'), findsOneWidget);
+    api.saveError = null;
+    await tap(tester, 'recitation-save-history');
+    expect(key('recitation-history-saved'), findsOneWidget);
+    expect(key('recitation-save-history'), findsNothing);
+    expect(api.saveTokens, ['signed-history', 'signed-history']);
+    expect(api.attempts, hasLength(1));
+  });
+
   testWidgets('Automatic M4A detection starts without verse selection and awaits confirmation', (tester) async {
     final api = FakeRecitationApi();
     final audio = FakeRecitationAudio()..importedFormat = RecitationFormat.m4a;
@@ -457,3 +480,4 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
+

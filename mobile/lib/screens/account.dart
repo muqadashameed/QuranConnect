@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../ai_tutor/ai_tutor_api.dart';
 import '../recitation/recitation_api.dart';
+import '../recitation/recitation_progress_api.dart';
 import '../auth/auth_api.dart';
 import '../learning/learning_api.dart';
 import '../messaging/messaging_api.dart';
@@ -9,6 +10,7 @@ import '../reviews/review_api.dart';
 import '../scholars/scholar_api.dart';
 import 'ai_tutor.dart';
 import 'recitation.dart';
+import 'recitation_progress.dart';
 import 'scholars.dart';
 import 'reviews.dart';
 import 'messaging.dart';
@@ -68,6 +70,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
   final _messageSends = MessageSendSession();
   int _unreadMessages = 0;
   int _messageRefreshVersion = 0;
+  String _progressTimezone = 'UTC';
 
   @override
   void initState() {
@@ -350,10 +353,22 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
     )));
   }
 
-  void _openRecitation() {
+  void _openRecitation() { _practiceRecitation(); }
+
+  Future<void> _practiceRecitation([RecitationAttempt? attempt]) async {
     if (_leaving || _account.role != 'student') return;
-    Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => RecitationScreen(
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => RecitationScreen(
       api: widget.recitationApi, token: widget.session.token, onUnauthorized: _leave,
+      practiceAgain: attempt,
+    )));
+  }
+
+  void _openRecitationProgress() {
+    if (_leaving || _account.role != 'student') return;
+    Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => RecitationProgressScreen(
+      api: widget.recitationApi, token: widget.session.token, onUnauthorized: _leave,
+      onPractice: (attempt) => _practiceRecitation(attempt), initialTimezone: _progressTimezone,
+      onTimezoneChanged: (value) { _progressTimezone = value; },
     )));
   }
 
@@ -411,6 +426,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
               openScholars: () => _openScholars(),
               openAiTutor: _openAiTutor,
               openRecitation: _openRecitation,
+              openRecitationProgress: _openRecitationProgress,
               openWallet: _openWallet,
               openModule: _openModule,
             ),
@@ -552,3 +568,4 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
     ],
   );
 }
+

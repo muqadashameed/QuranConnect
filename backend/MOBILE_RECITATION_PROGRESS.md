@@ -34,8 +34,8 @@ token authentication and JSON for history requests.
    history token. Tutor responses and already-issued legacy detection tokens
    do not get a history token.
 2. Explain the save behavior to the learner and let the learner choose whether
-   to save the summary. The existing deployed Flutter app does not yet have
-   this action and will continue to work without saving anything.
+   to save the summary. The updated Flutter app offers **Save to practice history** after a scored
+   result. Earlier clients continue to work without saving anything.
 3. POST history/ with JSON `{"history_token":"<token from scored result>"}`.
    The token is bound to the requesting student and expires 15 minutes after
    issuance. It is signed, not encrypted: do not log or store it outside the

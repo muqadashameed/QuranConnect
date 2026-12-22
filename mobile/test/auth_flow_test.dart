@@ -350,6 +350,22 @@ Future<void> _showAwardScreen(
 }
 
 void main() {
+  testWidgets('Student dashboard opens authenticated Quran progress', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final recitation = FakeRecitationApi();
+    await tester.pumpWidget(QuranConnectApp(
+      api: _FakeAuthApi(), learningApi: _FakeLearningApi(),
+      messagingApi: FakeMessagingApi(), recitationApi: recitation,
+    ));
+    await _enterSignIn(tester);
+    await tester.scrollUntilVisible(find.byKey(const Key('student-progress')), 200,
+      scrollable: find.byType(Scrollable).first);
+    await _tapVisible(tester, 'student-progress');
+    expect(find.text('My Quran Progress'), findsOneWidget);
+    expect(recitation.progressToken, 'fake-test-token');
+  });
+
   testWidgets('Student dashboard opens authenticated recitation practice', (tester) async {
     await tester.binding.setSurfaceSize(const Size(430, 932));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1155,3 +1171,4 @@ void main() {
     });
   }
 }
+

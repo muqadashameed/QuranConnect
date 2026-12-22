@@ -13,6 +13,7 @@ class StudentDashboard extends StatelessWidget {
     this.openScholars,
     this.openAiTutor,
     this.openRecitation,
+    this.openRecitationProgress,
     required this.openWallet,
     required this.openModule,
   });
@@ -22,6 +23,7 @@ class StudentDashboard extends StatelessWidget {
   final VoidCallback? openScholars;
   final VoidCallback? openAiTutor;
   final VoidCallback? openRecitation;
+  final VoidCallback? openRecitationProgress;
   final VoidCallback openWallet;
   final OpenModule openModule;
 
@@ -77,6 +79,16 @@ class StudentDashboard extends StatelessWidget {
             'Recording and recitation feedback will be available when the analysis service is connected.',
           ),
         ),
+        if (openRecitationProgress != null) ...[
+          const SizedBox(height: 10),
+          _FeatureTile(
+            tileKey: 'student-progress',
+            icon: Icons.bar_chart,
+            title: 'My Quran Progress',
+            description: 'View saved recitations, weekly scores and practice streaks.',
+            onTap: openRecitationProgress!,
+          ),
+        ],
         const SizedBox(height: 24),
         const _SectionTitle('Manage learning'),
         const SizedBox(height: 12),
@@ -455,3 +467,4 @@ class ModulePendingView extends StatelessWidget {
     );
   }
 }
+

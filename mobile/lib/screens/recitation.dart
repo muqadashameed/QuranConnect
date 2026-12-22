@@ -7,16 +7,18 @@ import '../api/json_api_client.dart';
 import '../recitation/recitation_api.dart';
 import '../recitation/recitation_audio.dart';
 import '../recitation/recitation_reference.dart';
+import '../recitation/recitation_progress_api.dart';
 import '../theme.dart';
 
 class RecitationScreen extends StatefulWidget {
   const RecitationScreen({super.key, required this.api, required this.token,
-    required this.onUnauthorized, this.audio});
+    required this.onUnauthorized, this.audio, this.practiceAgain});
 
   final RecitationApi api;
   final String token;
   final VoidCallback onUnauthorized;
   final RecitationAudio? audio;
+  final RecitationAttempt? practiceAgain;
 
   @override
   State<RecitationScreen> createState() => _RecitationScreenState();
@@ -36,6 +38,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
   bool _manual = false;
   Uint8List? _bytes;
   String? _error;
+  String? _savedHistoryToken, _historyErrorToken, _historyError;
   int _seconds = 0;
   int? _referenceAyah;
   bool _recording = false, _playing = false, _consent = false;
@@ -48,6 +51,12 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
   void initState() {
     super.initState();
     _audio = widget.audio ?? DeviceRecitationAudio();
+    final attempt = widget.practiceAgain;
+    if (attempt != null && !attempt.isPassage) {
+      _surah.text = '${attempt.surah}';
+      _ayah.text = '${attempt.ayah}';
+      _manual = true;
+    }
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -366,6 +375,68 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
     }
   }
 
+  Future<void> _saveToHistory(RecitationResult result) async {
+    final historyToken = result.historyToken;
+    if (_locked || _playing || _recording || historyToken == null ||
+        _savedHistoryToken == historyToken || _result != result) return;
+    _begin();
+    setState(() { _historyError = null; _historyErrorToken = null; });
+    try {
+      final attempt = await widget.api.saveHistory(widget.token, historyToken);
+      if (attempt.surah != result.verse.surah || attempt.ayah != result.verse.ayah ||
+          attempt.endAyah != result.verse.lastAyah ||
+          attempt.wordMatchPercent != result.wordMatchPercent) {
+        throw const AuthException('The server returned an unexpected saved result.');
+      }
+      if (mounted) setState(() => _savedHistoryToken = historyToken);
+    } catch (error) {
+      if (!mounted) return;
+      if (error is AuthException && error.statusCode == 401) {
+        _handleError(error, 'Your session has expired.');
+      } else {
+        setState(() {
+          _historyErrorToken = historyToken;
+          _historyError = error is AuthException ? error.message :
+              'Could not save this result. Retry the same save.';
+        });
+      }
+    } finally {
+      _finish();
+    }
+  }
+
+  Widget _historyControls(RecitationResult result) {
+    final token = result.historyToken!;
+    final saved = _savedHistoryToken == token;
+    return _Panel(tint: true, children: [
+      if (saved)
+        const Row(key: Key('recitation-history-saved'), children: [
+          Icon(Icons.check_circle_outline, color: quranBlue),
+          SizedBox(width: 10),
+          Expanded(child: Text('Saved to practice history',
+            style: TextStyle(fontWeight: FontWeight.w700, color: quranBlue))),
+        ])
+      else ...[
+        const Text('Save this practice?', style: TextStyle(
+          fontSize: 17, fontWeight: FontWeight.w700, color: quranInk)),
+        const SizedBox(height: 6),
+        const Text('Keep the verse reference, word-match score and expected words to review. '
+          'Your recording and transcript are not stored in practice history.',
+          style: TextStyle(color: quranMuted, height: 1.45)),
+        const SizedBox(height: 12),
+        FilledButton.icon(key: const Key('recitation-save-history'),
+          onPressed: _locked || _playing || _recording ? null : () => _saveToHistory(result),
+          icon: const Icon(Icons.bookmark_add_outlined),
+          label: const Text('Save to practice history')),
+      ],
+      if (!saved && _historyErrorToken == token && _historyError != null) ...[
+        const SizedBox(height: 8),
+        Text(_historyError!, key: const Key('recitation-history-error'),
+          style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      ],
+    ]);
+  }
+
   Widget _referenceControls(RecitationVerse verse) => _Panel(children: [
     const Text('Reference recitation · $referenceReciter',
       style: TextStyle(fontWeight: FontWeight.w600, color: quranInk)),
@@ -402,6 +473,19 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
             const Text('Record or upload your recitation, confirm the detected ayah or passage, and review recognized words.',
               style: TextStyle(color: quranMuted, height: 1.5)),
             const SizedBox(height: 20),
+            if (widget.practiceAgain case final attempt?) ...[
+              _Panel(tint: true, children: [
+                Text('Practice again · ${attempt.displayLabel}',
+                  key: const Key('recitation-practice-target'),
+                  style: const TextStyle(fontWeight: FontWeight.w700, color: quranBlue)),
+                const SizedBox(height: 6),
+                Text(attempt.isPassage
+                  ? 'Record the same passage, then confirm the detected ayah range.'
+                  : 'Load the selected verse, then record a new attempt.',
+                  style: const TextStyle(color: quranMuted, height: 1.4)),
+              ]),
+              const SizedBox(height: 12),
+            ],
             if (_manual)
               TextButton.icon(key: const Key('recitation-automatic'),
                 onPressed: _locked || _recording || _playing ? null : () => _chooseMode(false),
@@ -576,7 +660,9 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
               Column(key: _feedbackKey, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 _referenceControls(result.verse),
                 const SizedBox(height: 12),
-                _Feedback(result: result),
+                _Feedback(result: result,
+                  historyControls: result.historyToken != null && result.wordMatchPercent != null
+                      ? _historyControls(result) : null),
               ]),
             ],
             const SizedBox(height: 20),
@@ -622,8 +708,9 @@ Color _color(WordMatch match) => switch (match) {
 };
 
 class _Feedback extends StatelessWidget {
-  const _Feedback({required this.result});
+  const _Feedback({required this.result, this.historyControls});
   final RecitationResult result;
+  final Widget? historyControls;
   @override
   Widget build(BuildContext context) {
     final score = result.wordMatchPercent;
@@ -653,6 +740,10 @@ class _Feedback extends StatelessWidget {
             Text('${_label(match)}: ${result.words.where((word) => word.match == match).length}',
               style: TextStyle(color: _color(match), fontWeight: FontWeight.w600)),
         ]),
+      ],
+      if (historyControls case final controls?) ...[
+        const SizedBox(height: 16),
+        controls,
       ],
       if (result.transcript.trim().isNotEmpty) ...[
         const SizedBox(height: 16),
@@ -699,3 +790,4 @@ class _WordRow extends StatelessWidget {
     );
   }
 }
+

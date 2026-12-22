@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:quranconnect/auth/auth_api.dart';
 import 'package:quranconnect/recitation/recitation_api.dart';
 import 'package:quranconnect/recitation/recitation_audio.dart';
+import 'fake_recitation_progress.dart';
 
 // Synthetic text, not a claim about scripture.
 const verseFixture = RecitationVerse(surah: 1, ayah: 1, reference: 'Quran 1:1',
@@ -21,7 +22,7 @@ const detectionFixture = RecitationDetection(status: 'matches', transcript: 'ك�
 const unmatchedFixture = RecitationDetection(status: 'no_match', transcript: 'كتاب نور',
   candidates: [], moreCandidates: false, token: 'signed-detection');
 
-class FakeRecitationApi implements RecitationApi {
+class FakeRecitationApi extends FakeRecitationProgressApi implements RecitationApi {
   String? lastToken;
   int? lastSurah, lastAyah, lastEndAyah;
   int loads = 0, uploads = 0, detects = 0, confirms = 0;
@@ -138,3 +139,4 @@ class FakeRecitationAudio implements RecitationAudio {
     completePlayback = null;
   }
 }
+

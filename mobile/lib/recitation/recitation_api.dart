@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import '../api/json_api_client.dart';
 import 'surah_metadata.dart';
+import 'recitation_progress_api.dart';
 
 const maxRecitationBytes = 6 * 1024 * 1024;
 const maxPassageAyahs = 10;
@@ -92,7 +93,7 @@ class RecitationWord {
 
 class RecitationResult {
   const RecitationResult({required this.verse, required this.transcript,
-    required this.wordMatchPercent, required this.words, required this.disclaimer});
+    required this.wordMatchPercent, required this.words, required this.disclaimer, this.historyToken});
 
   factory RecitationResult.fromJson(Map<String, dynamic> json) {
     final status = json['status'] as String;
@@ -102,7 +103,10 @@ class RecitationResult {
     final words = (json['words'] as List<dynamic>)
         .map((item) => RecitationWord.fromJson(item as Map<String, dynamic>)).toList();
     final disclaimer = json['disclaimer'] as String;
+    final historyToken = json['history_token'] as String?;
     if (disclaimer.trim().isEmpty || transcript.length > 4000 || words.length > 600 ||
+        (historyToken != null && (historyToken.trim().isEmpty ||
+          historyToken.length > maxHistoryTokenLength || status != 'analyzed')) ||
         !const {'analyzed', 'no_transcript'}.contains(status) ||
         (status == 'analyzed' && (score == null || score < 0 || score > 100 ||
           words.isEmpty || transcript.trim().isEmpty)) ||
@@ -110,12 +114,14 @@ class RecitationResult {
       throw const FormatException('Invalid recitation result');
     }
     return RecitationResult(verse: verse, transcript: transcript,
-      wordMatchPercent: score, words: List.unmodifiable(words), disclaimer: disclaimer);
+      wordMatchPercent: score, words: List.unmodifiable(words), disclaimer: disclaimer,
+      historyToken: historyToken);
   }
   final RecitationVerse verse;
   final String transcript, disclaimer;
   final int? wordMatchPercent;
   final List<RecitationWord> words;
+  final String? historyToken;
 }
 
 class RecitationDetection {
@@ -144,7 +150,7 @@ class RecitationDetection {
   final bool moreCandidates;
 }
 
-abstract interface class RecitationApi {
+abstract interface class RecitationApi implements RecitationProgressApi {
   Future<RecitationVerse> getVerse(String token, int surah, int ayah);
   Future<RecitationResult> analyze(String token, RecitationVerse verse,
     Uint8List audioBytes, {required bool consent, RecitationFormat format = RecitationFormat.wav});
@@ -168,6 +174,26 @@ class DjangoRecitationApi implements RecitationApi {
 
   JsonApiClient get _client => JsonApiClient(baseUrl: baseUrl, transport: transport,
     requestTimeout: const Duration(seconds: 65));
+
+  DjangoRecitationProgressApi get _progress =>
+      DjangoRecitationProgressApi(baseUrl: baseUrl, transport: transport);
+
+  @override
+  Future<RecitationAttempt> saveHistory(String token, String historyToken) =>
+      _progress.saveHistory(token, historyToken);
+
+  @override
+  Future<RecitationHistoryPage> listHistory(String token,
+      {int limit = 20, int offset = 0, int? surah}) =>
+      _progress.listHistory(token, limit: limit, offset: offset, surah: surah);
+
+  @override
+  Future<RecitationProgressSummary> getProgress(String token, {String timezone = 'UTC'}) =>
+      _progress.getProgress(token, timezone: timezone);
+
+  @override
+  Future<void> deleteHistory(String token, String attemptId) =>
+      _progress.deleteHistory(token, attemptId);
 
   void _validateSelector(int surah, int ayah) {
     if (surah < 1 || surah > 114 || ayah < 1 || ayah > 286) {
@@ -269,3 +295,4 @@ class DjangoRecitationApi implements RecitationApi {
     return result;
   }
 }
+
