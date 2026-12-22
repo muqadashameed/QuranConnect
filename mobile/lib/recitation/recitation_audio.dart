@@ -21,9 +21,23 @@ abstract interface class RecitationAudio {
   Future<void> dispose();
 }
 
+typedef RecitationFilePicker = Future<FilePickerResult?> Function({
+  required FileType type,
+  required bool allowMultiple,
+  required bool withData,
+});
+
 /// One private temporary recording per route. Serialize native operations,
 /// especially when navigating away during a permission or recording request.
 class DeviceRecitationAudio implements RecitationAudio {
+  DeviceRecitationAudio({
+    RecitationFilePicker? pickFiles,
+    Future<Directory> Function()? temporaryDirectory,
+  }) : _pickFiles = pickFiles,
+       _temporaryDirectory = temporaryDirectory ?? getTemporaryDirectory;
+
+  final RecitationFilePicker? _pickFiles;
+  final Future<Directory> Function() _temporaryDirectory;
   AudioRecorder? _recorder;
   AudioPlayer? _player;
   StreamSubscription<void>? _completion;
@@ -74,7 +88,7 @@ class DeviceRecitationAudio implements RecitationAudio {
       throw const AuthException('Microphone permission is required. Enable it in device settings.');
     }
     if (_closed) return;
-    final temp = await getTemporaryDirectory();
+    final temp = await _temporaryDirectory();
     _directory = await temp.createTemp('qc-recitation-');
     final path = '${_directory!.path}/recitation.wav';
     try {
@@ -115,13 +129,20 @@ class DeviceRecitationAudio implements RecitationAudio {
     if (_closed || _recording || _path != null) {
       throw const AuthException('Discard the current recording before importing another.');
     }
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['wav', 'mp3', 'm4a'],
+    // Android document providers can misclassify M4A files or report generic
+    // MIME types. Let the system return the chosen file, then validate its
+    // extension and size here instead of relying on the native MIME filter.
+    final RecitationFilePicker pickFiles =
+        _pickFiles ?? FilePicker.platform.pickFiles;
+    final result = await pickFiles(
+      type: FileType.any,
       allowMultiple: false,
       withData: false,
     );
-    if (result == null || _closed) return null;
+    if (result == null || result.files.isEmpty || _closed) return null;
+    if (result.files.length != 1) {
+      throw const AuthException('Choose one recording at a time.');
+    }
     final selected = result.files.single;
     final path = selected.path;
     final format = RecitationFormat.fromExtension(selected.extension);
@@ -146,7 +167,7 @@ class DeviceRecitationAudio implements RecitationAudio {
       }
       if (format == RecitationFormat.wav) validateImportedWav(bytes);
       if (_closed) return null;
-      final temp = await getTemporaryDirectory();
+      final temp = await _temporaryDirectory();
       _directory = await temp.createTemp('qc-recitation-');
       final privatePath = '${_directory!.path}/recitation.${format.extension}';
       await File(privatePath).writeAsBytes(bytes);

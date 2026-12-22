@@ -368,7 +368,11 @@ them to mono PCM WAV before transcription. Install FFmpeg on the backend
 as described in [the recitation backend guide](../backend/MOBILE_RECITATION.md).
 No new Flutter dependencies or database migrations are required.
 
-The file picker reads a bounded local copy. WAV headers and duration are
+The system picker shows files without a MIME-type filter, so recordings
+with inconsistent Android media labels can still be selected. QuranConnect
+checks the WAV, MP3 or M4A extension and the size limit itself; other
+files are rejected with an explanatory message. The file picker reads a
+bounded local copy. WAV headers and duration are
 checked locally; MP3/M4A audio is decoded and validated by Django at
 analysis time, before the transcription provider receives audio. Local
 playback uses the device's supported audio decoders. Choosing a file does
