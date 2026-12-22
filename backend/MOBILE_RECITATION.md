@@ -90,7 +90,11 @@ transcription (at least 200 ms of nontrivial AC activity). A second server-side
 voice-activity check uses WebRTC VAD mode 2 on 20 ms frames at 8/16 kHz.
 Both recorded and imported audio require 12 voiced frames within a 30-frame
 window (240 ms in 600 ms), and exceptionally flat RMS envelopes are rejected
-to catch sustained stationary noise. Audio goes through these checks locally
+to catch sustained stationary noise. For codec-induced short-frame variation,
+the detector also examines contiguous 100 ms active-energy blocks. A nearly
+constant smoothed envelope (middle 80% of RMS levels within 35%) is rejected
+only without repeatable pitch evidence in at least five 40 ms frames; the
+broader check therefore does not automatically reject sustained voiced audio. Audio goes through these checks locally
 on the server after upload and before Groq; no extra external request or audio
 storage is introduced. The detector uses a resampled copy, not the original
 waveform submitted to transcription. Groq is requested in verbose JSON format; the service

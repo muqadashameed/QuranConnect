@@ -172,6 +172,70 @@ def _vad_samples(pcm, source_rate):
     return resampled, rate
 
 
+def _has_periodic_voicing(samples, rate):
+    """Look for repeatable pitch in near-stationary audio, not intelligibility.
+
+    Downsample the detector's 16 kHz copy to 8 kHz. Five 40 ms frames
+    with normalized autocorrelation >= 0.6 at plausible pitch lags
+    provide a conservative exemption for sustained voiced recitation.
+    No higher volume threshold is imposed; this is not a pitch score.
+    """
+    if rate == 16000:
+        samples = [(samples[i] + samples[i + 1]) / 2
+                   for i in range(0, len(samples) - 1, 2)]
+    count = 0
+    for offset in range(0, len(samples) - 319, 320):
+        frame = samples[offset:offset + 320]
+        mean = sum(frame) / 320
+        centered = [value - mean for value in frame]
+        squares = [0.0]
+        for value in centered:
+            squares.append(squares[-1] + value * value)
+        if squares[-1] < 320 * 20 ** 2:
+            continue
+        # 8 kHz, lag 16–123 samples: roughly 65–500 Hz. Multiples of
+        # shorter pitch periods also match; avoid a zero-lag peak.
+        for lag in range(16, 124):
+            cross = sum(a * b for a, b in zip(centered[:-lag], centered[lag:]))
+            left = squares[320 - lag]
+            right = squares[-1] - squares[lag]
+            if cross > 0 and left > 0 and right > 0 and cross * cross >= 0.36 * left * right:
+                count += 1
+                if count >= 5:
+                    return True
+                break
+    return False
+
+
+def _is_stationary_noise(energy, samples, rate):
+    """Reject flat background energy despite codec-induced frame variation."""
+    active = sorted(level for level in energy if level >= 20 ** 2)
+    if not active:
+        return True
+    lower = active[len(active) // 10]
+    upper = active[(len(active) - 1) * 9 // 10]
+    # Preserve the original very-flat veto for sustained hiss/hum.
+    if upper <= lower * 1.21:
+        return True
+
+    # Lossy MP3/AAC compression can introduce short bursts and frame-level
+    # energy variation even for stationary noise. Average contiguous 100 ms
+    # blocks (five 20 ms frames); ignore padding and transitions into silence.
+    smoothed = sorted(
+        sum(energy[i:i + 5]) / 5
+        for i in range(0, len(energy) - 4, 5)
+        if all(level >= 20 ** 2 for level in energy[i:i + 5])
+    )
+    if len(smoothed) < 5:
+        return False
+    lower = smoothed[len(smoothed) // 10]
+    upper = smoothed[(len(smoothed) - 1) * 9 // 10]
+    # Use a wider RMS tolerance only with a second, independent check
+    # for periodic voicing, so a quiet sustained vowel is not rejected
+    # merely because its envelope is relatively even.
+    return upper <= lower * 1.35 ** 2 and not _has_periodic_voicing(samples, rate)
+
+
 def _require_speech_activity(wav_bytes):
     """Gate noise-only audio locally before either upload endpoint calls Groq.
 
@@ -209,17 +273,9 @@ def _require_speech_activity(wav_bytes):
         logger.warning("Mobile voice activity detector unavailable (%s)", type(exc).__name__)
         raise RecitationUnavailable() from None
 
-    # Loud steady noise can also fool VAD. Only veto an exceptionally flat
-    # envelope across active frames (middle 80% of RMS levels within ~10%).
-    # Ignore silent padding and do not impose a higher absolute loudness
-    # floor on quiet recitations.
-    active_energy = sorted(level for level in energy if level >= 20 ** 2)
-    stationary = False
-    if active_energy:
-        lower = active_energy[len(active_energy) // 10]
-        upper = active_energy[(len(active_energy) - 1) * 9 // 10]
-        stationary = upper <= lower * 1.21
-    if not sustained or stationary:
+    # Loud stationary noise can also fool VAD; smooth over compressed
+    # frame variability and look for periodic voicing before rejecting.
+    if not sustained or _is_stationary_noise(energy, samples, rate):
         raise InvalidRecording(
             "No clear voice detected. The recording may be silent or contain only background noise. "
             "Please record again in a quiet place."

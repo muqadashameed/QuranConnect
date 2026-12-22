@@ -14,6 +14,7 @@ from unittest import TestCase, skipUnless
 from unittest.mock import Mock, patch
 
 from .recitation_service import (
+    _is_stationary_noise, _vad_samples,
     InvalidRecording, RecitationUnavailable, VerseNotFound, analyze_recitation,
     compare_words, get_verse, prepare_audio, prepare_wav, transcribe,
 )
@@ -132,6 +133,17 @@ class VoiceActivityTests(TestCase):
                 with self.assertRaisesRegex(InvalidRecording, "No clear voice detected"):
                     prepare_audio(named_audio("noise.wav", raw))
 
+    def test_nearly_flat_periodic_voicing_is_not_rejected_by_codec_check(self):
+        # The broader codec-noise check must not discard a sustained pitch
+        # solely because its frame energy has a relatively even envelope.
+        raw = pcm_wav([int(500 * math.sin(2 * math.pi * 140 * i / 16000))
+                       for i in range(16000 * 2)])
+        with wave.open(io.BytesIO(raw), "rb") as wav:
+            samples, rate = _vad_samples(wav.readframes(wav.getnframes()), wav.getframerate())
+        # Frame power varies 40%, while 100 ms averages are almost constant.
+        energy = [1000, 1400] * 50
+        self.assertFalse(_is_stationary_noise(energy, samples, rate))
+
     def test_stationary_noise_with_silent_padding_is_rejected(self):
         rng = random.Random(42)
         samples = [0] * 16000 + [rng.randint(-3000, 3000) for _ in range(48000)] + [0] * 16000
@@ -223,15 +235,35 @@ class CompressedRecordingTests(TestCase):
     def test_noise_only_compressed_audio_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "noise.wav"
-            source.write_bytes(noise_wav())
+            # Preserve the default encoder regression; exercise the low
+            # bitrates that introduce the strongest envelope fluctuations.
+            for amplitude in (250, 3000):
+                source.write_bytes(noise_wav(amplitude=amplitude))
+                for extension in ("mp3", "m4a"):
+                    for bitrate in (None, "8k", "16k", "32k"):
+                        path = Path(directory) / f"noise-{amplitude}-{bitrate}.{extension}"
+                        options = ["-b:a", bitrate] if bitrate else []
+                        subprocess.run(
+                            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+                             "-i", str(source), *options, str(path)], check=True, timeout=15,
+                        )
+                        with self.subTest(extension=extension, bitrate=bitrate, amplitude=amplitude):
+                            with self.assertRaises(InvalidRecording):
+                                prepare_audio(named_audio(path.name, path.read_bytes()))
+
+    @skipUnless(shutil.which("ffmpeg"), "FFmpeg is not installed")
+    def test_low_bitrate_quiet_voiced_audio_is_still_accepted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "voice.wav"
+            source.write_bytes(speech_like_wav(amplitude=500))
             for extension in ("mp3", "m4a"):
-                path = Path(directory) / f"noise.{extension}"
+                path = Path(directory) / f"quiet.{extension}"
                 subprocess.run(
                     ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
-                     "-i", str(source), str(path)], check=True, timeout=15,
+                     "-i", str(source), "-b:a", "8k", str(path)], check=True, timeout=15,
                 )
-                with self.subTest(extension=extension), self.assertRaises(InvalidRecording):
-                    prepare_audio(named_audio(path.name, path.read_bytes()))
+                with self.subTest(extension=extension):
+                    self.assertTrue(prepare_audio(named_audio(path.name, path.read_bytes())))
 
     @skipUnless(shutil.which("ffmpeg"), "FFmpeg is not installed")
     def test_malformed_compressed_audio_is_rejected(self):
