@@ -6,6 +6,7 @@ import '../api/json_api_client.dart';
 import 'surah_metadata.dart';
 
 const maxRecitationBytes = 6 * 1024 * 1024;
+const maxPassageAyahs = 10;
 
 enum RecitationFormat {
   wav('wav', 'audio/wav'),
@@ -32,28 +33,35 @@ class RecitationClip {
 
 class RecitationVerse {
   const RecitationVerse({required this.surah, required this.ayah,
-    required this.reference, required this.arabic, required this.excerpt});
+    required this.reference, required this.arabic, required this.excerpt, this.endAyah});
 
   factory RecitationVerse.fromJson(Map<String, dynamic> json) {
     final surah = json['surah'] as int;
     final ayah = json['ayah'] as int;
+    final endAyah = json['end_ayah'] as int?;
     final reference = json['reference'] as String;
     final arabic = json['arabic'] as String;
     final excerpt = json['excerpt'] as String;
     if (surah < 1 || surah > 114 || ayah < 1 || ayah > 286 ||
-        reference != 'Quran $surah:$ayah' || arabic.trim().isEmpty ||
+        (endAyah != null && (endAyah <= ayah || endAyah >= ayah + maxPassageAyahs ||
+          endAyah > surahAyahCounts[surah - 1])) ||
+        reference != (endAyah == null ? 'Quran $surah:$ayah' : 'Quran $surah:$ayah-$endAyah') ||
+        arabic.trim().isEmpty ||
         excerpt.trim().isEmpty) {
       throw const FormatException('Invalid verse');
     }
     return RecitationVerse(surah: surah, ayah: ayah, reference: reference,
-      arabic: arabic, excerpt: excerpt);
+      arabic: arabic, excerpt: excerpt, endAyah: endAyah);
   }
 
   final int surah, ayah;
+  final int? endAyah;
+  int get lastAyah => endAyah ?? ayah;
+  String get ayahRange => endAyah == null ? '$ayah' : '$ayah–$endAyah';
   final String reference, arabic, excerpt;
 
   String get chapterName => surahName(surah);
-  String get displayLabel => '$chapterName ($surah) · Ayah $ayah';
+  String get displayLabel => '$chapterName ($surah) · ${endAyah == null ? 'Ayah' : 'Ayahs'} $ayahRange';
 }
 
 enum WordMatch { correct, wrong, missing, extra }
@@ -184,7 +192,7 @@ class DjangoRecitationApi implements RecitationApi {
       expectedStatus: 200, token: token);
     return _parse(() {
       final verse = RecitationVerse.fromJson(data);
-      if (verse.surah != surah || verse.ayah != ayah) {
+      if (verse.surah != surah || verse.ayah != ayah || verse.endAyah != null) {
         throw const FormatException('Unexpected verse');
       }
       return verse;
@@ -221,7 +229,7 @@ class DjangoRecitationApi implements RecitationApi {
   RecitationResult _checkedResult(Map<String, dynamic> data, RecitationVerse verse) => _parse(() {
     final result = RecitationResult.fromJson(data);
     if (result.verse.surah != verse.surah || result.verse.ayah != verse.ayah ||
-        result.verse.arabic != verse.arabic) {
+        result.verse.endAyah != verse.endAyah || result.verse.arabic != verse.arabic) {
       throw const FormatException('Unexpected result verse');
     }
     return result;
@@ -252,6 +260,7 @@ class DjangoRecitationApi implements RecitationApi {
     final data = await _client.request('POST', '../recitation/confirm/', expectedStatus: 200,
       token: token, data: {
         'detection_token': detection.token, 'surah': verse.surah, 'ayah': verse.ayah,
+        'end_ayah': ?verse.endAyah,
       });
     final result = _checkedResult(data, verse);
     if (result.transcript != detection.transcript) {

@@ -67,6 +67,33 @@ void main() {
     expect(result.wordMatchPercent, 50);
   });
 
+  test('Passage confirmation includes final ayah without resending audio', () async {
+    final passage = {...verseJson(), 'end_ayah': 2, 'reference': 'Quran 1:1-2',
+      'arabic': 'كتاب علم نور قلم'};
+    final detection = RecitationDetection.fromJson(
+      detectionJson()..['candidates'] = [passage]);
+    final candidate = detection.candidates.single;
+    expect(candidate.displayLabel, 'Al-Fatihah (1) · Ayahs 1–2');
+    final api = DjangoRecitationApi(baseUrl: base,
+      byteTransport: (_, _, _, _) async => fail('Do not upload audio again'),
+      transport: (method, uri, headers, body) async {
+        expect(jsonDecode(body!), {'detection_token': 'signed-detection',
+          'surah': 1, 'ayah': 1, 'end_ayah': 2});
+        return AuthResponse(200, jsonEncode(resultJson()..['verse'] = passage));
+      });
+    final result = await api.confirm('session', detection, candidate);
+    expect(result.verse.lastAyah, 2);
+  });
+
+  test('Invalid or mismatched passage ranges are rejected', () {
+    for (final end in [0, 1, 8, 12]) {
+      expect(() => RecitationVerse.fromJson({...verseJson(),
+        'end_ayah': end, 'reference': 'Quran 1:1-$end'}), throwsFormatException);
+    }
+    expect(() => RecitationVerse.fromJson({...verseJson(), 'end_ayah': 2}),
+      throwsFormatException);
+  });
+
   test('Confirmation rejects a mismatched transcript', () async {
     final response = resultJson()..['transcript'] = 'نور';
     final api = DjangoRecitationApi(baseUrl: base,

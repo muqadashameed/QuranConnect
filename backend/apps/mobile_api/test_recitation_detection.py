@@ -2,7 +2,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from .recitation_service import (
-    RecitationUnavailable, _indexed_verses, detect_recitation, find_verse_candidates,
+    RecitationUnavailable, _indexed_verses, detect_recitation, find_verse_candidates, get_passage, VerseNotFound,
 )
 from .test_recitation_service import SERVICE, wav_fixture
 
@@ -38,6 +38,39 @@ class DetectionTests(TestCase):
         for transcript in ("كتاب علم", "قلم بيت", "شمس قمر", "No speech"):
             with self.subTest(transcript=transcript):
                 self.assertEqual(find_verse_candidates(transcript, [reference]), ([], False))
+
+    def test_contiguous_ayahs_match_even_if_index_is_unsorted(self):
+        records = [verse(2, 2, "نور قلم"), verse(2, 1, "كتاب علم")]
+        matches, more = find_verse_candidates("كتاب علم نور قلم", records)
+        self.assertFalse(more)
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0]["reference"], "Quran 2:1-2")
+        self.assertEqual(matches[0]["end_ayah"], 2)
+        self.assertEqual(matches[0]["arabic"], "كتاب علم نور قلم")
+
+    def test_no_cross_chapter_or_gapped_passage_match(self):
+        for records in ([verse(2, 1, "كتاب علم"), verse(2, 3, "نور قلم")],
+                        [verse(2, 1, "كتاب علم"), verse(3, 1, "نور قلم")]):
+            self.assertEqual(find_verse_candidates("كتاب علم نور قلم", records), ([], False))
+
+    def test_partial_or_reversed_range_is_not_guessed(self):
+        records = [verse(2, 1, "كتاب علم"), verse(2, 2, "نور قلم")]
+        for transcript in ("كتاب علم نور", "نور قلم كتاب علم"):
+            self.assertEqual(find_verse_candidates(transcript, records), ([], False))
+
+    def test_passage_limit_allows_ten_ayahs_but_not_eleven(self):
+        records = [verse(2, n, "علم") for n in range(1, 12)]
+        matches, _ = find_verse_candidates("علم " * 10, records)
+        self.assertEqual([v["end_ayah"] for v in matches], [10, 11])
+        self.assertEqual(find_verse_candidates("علم " * 11, records), ([], False))
+
+    @patch(f"{SERVICE}.get_verse")
+    def test_confirmation_reconstructs_from_exact_index_ayahs(self, lookup):
+        lookup.side_effect = lambda surah, ayah: verse(surah, ayah, "كتاب")
+        self.assertEqual(get_passage(2, 1, 3)["reference"], "Quran 2:1-3")
+        self.assertEqual([call.args for call in lookup.call_args_list], [(2, 1), (2, 2), (2, 3)])
+        with self.assertRaises(VerseNotFound):
+            get_passage(2, 1, 11)
 
     @patch(f"{SERVICE}._collection")
     def test_index_only_yields_valid_quran_references_in_pages(self, collection):

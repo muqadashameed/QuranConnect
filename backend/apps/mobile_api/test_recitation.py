@@ -175,6 +175,28 @@ class AutomaticDetectionEndpointTests(APITestCase):
         self.assertEqual(confirmation.data["verse"], VERSE)
         provider.assert_called_once_with(wav_fixture())
 
+    @patch(f"{SERVICE}.transcribe", return_value="كتاب علم نور قلم")
+    @patch(f"{SERVICE}._indexed_verses")
+    @patch(f"{SERVICE}.get_verse")
+    def test_passage_detection_confirmation_without_repeat_upload(self, lookup, index, provider):
+        first, second = VERSE, {**VERSE, "ayah": 2, "reference": "Quran 2:2", "arabic": "نور قلم"}
+        index.return_value = [second, first]
+        lookup.side_effect = lambda surah, ayah: {1: first, 2: second}[ayah]
+        detected = self.detect()
+        self.assertEqual(detected.status_code, 200)
+        self.assertEqual(detected.data["candidates"][0]["reference"], "Quran 2:1-2")
+        confirmed = self.confirm(detected.data["detection_token"], end_ayah=2)
+        self.assertEqual(confirmed.status_code, 200)
+        self.assertEqual(confirmed.data["verse"]["end_ayah"], 2)
+        self.assertEqual(confirmed.data["word_match_percent"], 100)
+        provider.assert_called_once()
+
+    @patch(f"{VIEW}.get_passage")
+    def test_invalid_ranges_never_read_index(self, lookup):
+        for end in (1, 11, 287):
+            self.assertEqual(self.confirm(self.token(), end_ayah=end).status_code, 400)
+        lookup.assert_not_called()
+
     @patch(f"{VIEW}.detect_recitation")
     @patch(f"{VIEW}.get_verse")
     def test_authentication_and_consent_are_required(self, lookup, detect):

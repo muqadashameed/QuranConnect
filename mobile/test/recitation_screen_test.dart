@@ -67,6 +67,28 @@ void main() {
     expect(key('recitation-score'), findsOneWidget);
   });
 
+  testWidgets('Multiple detected ayahs are displayed and confirmed together', (tester) async {
+    const passage = RecitationVerse(surah: 1, ayah: 1, endAyah: 2,
+      reference: 'Quran 1:1-2', arabic: 'كتاب علم نور قلم', excerpt: 'Fixture passage');
+    final api = FakeRecitationApi()
+      ..detection = const RecitationDetection(status: 'matches', transcript: 'كتاب علم نور قلم',
+        candidates: [passage], moreCandidates: false, token: 'signed-passage')
+      ..result = const RecitationResult(verse: passage, transcript: 'كتاب علم نور قلم',
+        wordMatchPercent: 100, words: [], disclaimer: 'Recognized wording only.');
+    final audio = FakeRecitationAudio()..importedFormat = RecitationFormat.m4a;
+    audio.importedBytes = audio.bytes;
+    await openRecitation(tester, api, audio, manual: false);
+    await tap(tester, 'recitation-import');
+    await tap(tester, 'recitation-consent');
+    await tap(tester, 'recitation-detect');
+    expect(find.text(passage.displayLabel), findsOneWidget);
+    await tap(tester, 'recitation-confirm-1-1-2');
+    expect(api.lastEndAyah, 2);
+    expect(api.confirms, 1);
+    expect(api.uploads, 0);
+    expect(key('recitation-score'), findsOneWidget);
+  });
+
   testWidgets('No reliable match offers manual fallback without resending audio', (tester) async {
     final api = FakeRecitationApi()..detection = unmatchedFixture;
     final audio = FakeRecitationAudio()..importedFormat = RecitationFormat.mp3;

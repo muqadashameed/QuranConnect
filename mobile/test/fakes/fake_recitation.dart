@@ -23,7 +23,7 @@ const unmatchedFixture = RecitationDetection(status: 'no_match', transcript: 'ك
 
 class FakeRecitationApi implements RecitationApi {
   String? lastToken;
-  int? lastSurah, lastAyah;
+  int? lastSurah, lastAyah, lastEndAyah;
   int loads = 0, uploads = 0, detects = 0, confirms = 0;
   bool? lastConsent;
   Uint8List? lastBytes;
@@ -76,6 +76,7 @@ class FakeRecitationApi implements RecitationApi {
     lastDetectionToken = detection.token;
     lastSurah = verse.surah;
     lastAyah = verse.ayah;
+    lastEndAyah = verse.endAyah;
     if (confirmError case final error?) throw error;
     return result;
   }

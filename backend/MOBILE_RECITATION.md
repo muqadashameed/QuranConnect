@@ -35,12 +35,15 @@ All routes require the existing mobile token authentication.
   minute per authenticated user. Consent is required for each audio request.
 - POST /api/v1/recitation/detect/: the same consent and audio_file multipart
   fields, without surah or ayah. Returns status (matches, no_match or
-  no_transcript), transcript, candidates (up to five full verse records),
-  more_candidates, and detection_token. Shares the manual audio rate limit.
-- POST /api/v1/recitation/confirm/: JSON fields detection_token, surah and ayah.
+  no_transcript), transcript, candidates (up to five exact verses or same-surah passages),
+  more_candidates, and detection_token. A passage candidate includes
+  end_ayah (inclusive), a reference such as Quran 1:1-3, and combined
+  indexed Arabic/excerpts. Single-ayah records retain their original shape. Shares the manual audio rate limit.
+- POST /api/v1/recitation/confirm/: JSON fields detection_token, surah and ayah, plus optional end_ayah
+  for an inclusive range of at most ten consecutive ayahs.
   Reuses the transcript and returns the existing analysis result. The user-bound
   signed token expires after ten minutes (or if the server signing key changes).
-  Confirm any exact indexed verse, including a manually selected fallback;
+  Confirm any exact indexed verse or valid passage, including a manually selected fallback;
   confirmation does not contact Groq. Limited to fifteen confirmations/minute.
 
 Successful analysis returns status (analyzed or no_transcript), verse, transcript,
@@ -57,15 +60,17 @@ Do not retry an upload automatically; let the learner decide.
 
 The manual or confirmed verse is fetched by exact ID. Automatic detection
 first transcribes audio, then scans bounded pages of Quran records in the
-existing Chroma index. It prefers normalized whole-verse matches, otherwise
-suggests near-full matches with at least three aligned words and a 70% wording
+existing Chroma index. It prefers normalized whole-verse or exact consecutive-ayah matches, otherwise
+suggests near-full single-ayah matches with at least three aligned words and a 70% wording
 match. Short, partial and unrelated phrases generally yield no match; exact
 repeated verses are listed separately. These thresholds are heuristic, not
 calibrated confidence. The learner must confirm the intended reference before
 a score is displayed. The signed transcript token is not encryption and must
 not be logged or treated as persistent history. No audio is uploaded twice for
-confirmation. This feature supports one verse per recording, not detection of
-multiple verses or pronunciation accuracy.
+confirmation. Automatic mode supports up to ten consecutive ayahs within one Surah and
+up to 300 recognized words. Multi-ayah detection requires every complete
+normalized ayah in order; it does not guess gaps, partial passages, or
+cross-surah boundaries. Manual practice remains single-ayah.
 The original indexed Arabic is displayed; the alignment removes vocalization
 marks for comparison and tolerates common Uthmani/standard spelling variants.
 The percentage is the number of matching words divided by the number of aligned
@@ -77,7 +82,12 @@ review pronunciation; never represent a high score as correct Tajweed.
 Before recording/uploading, the mobile UI must explain that audio is sent to
 Groq for transcription and obtain the learner's consent. The API reconstructs
 PCM WAV without file metadata or the original filename; it does not send the
-selected verse or account details to the transcription provider. The backend
+selected verse or account details to the transcription provider. An energy gate rejects near-silent, DC-only or click-only audio before
+transcription (at least 200 ms of nontrivial AC activity). Groq is requested
+in verbose JSON format; when all available segments indicate high non-speech
+probability and low confidence, the service abstains without scoring. These
+heuristics do not prove speech quality or distinguish every background noise.
+The backend
 does not save the recording or result in a database or persistent media folder.
 Django may temporarily spool an uploaded file during the request. Compressed
 imports use a private temporary directory and a restricted FFmpeg invocation

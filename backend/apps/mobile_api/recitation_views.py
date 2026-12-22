@@ -9,7 +9,7 @@ from .recitation_serializers import (
 )
 from .recitation_service import (
     InvalidRecording, RecitationUnavailable, VerseNotFound,
-    analyze_recitation, detect_recitation, get_verse, prepare_audio, result_from_transcript,
+    analyze_recitation, detect_recitation, get_passage, get_verse, prepare_audio, result_from_transcript,
 )
 from .views import PrivateAPIView
 
@@ -114,7 +114,10 @@ class ConfirmRecitationView(PrivateAPIView):
                 "Verse detection has expired or is invalid. Detect the recording again."
             ]}, status=400)
         try:
-            verse = get_verse(data["surah"], data["ayah"])
+            verse = (
+                get_passage(data["surah"], data["ayah"], data["end_ayah"])
+                if "end_ayah" in data else get_verse(data["surah"], data["ayah"])
+            )
             return Response(result_from_transcript(verse, payload["transcript"]))
         except VerseNotFound:
             return _not_found()

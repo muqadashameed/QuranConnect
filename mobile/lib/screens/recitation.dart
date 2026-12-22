@@ -355,7 +355,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
             const Text('Practice your recitation', style: TextStyle(
               fontSize: 25, color: quranInk, fontWeight: FontWeight.w800)),
             const SizedBox(height: 6),
-            const Text('Record or upload one ayah, confirm the detected verse, and review recognized words.',
+            const Text('Record or upload your recitation, confirm the detected ayah or passage, and review recognized words.',
               style: TextStyle(color: quranMuted, height: 1.5)),
             const SizedBox(height: 20),
             if (_manual)
@@ -412,8 +412,8 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
                 const Text('Your recording', style: TextStyle(
                   fontSize: 19, fontWeight: FontWeight.w700, color: quranInk)),
                 const SizedBox(height: 8),
-                const Text('Record one verse (1–55 seconds), or choose an existing audio file (1–60 seconds). Audio stays on your device until you choose to send it to Groq for transcription.',
-                  style: TextStyle(color: quranMuted, height: 1.45)),
+                Text(_manual ? 'Record one ayah (1–55 seconds), or upload a 1–60 second recording. Audio stays on your device until you choose to send it to Groq.' : 'Recite one to ten consecutive ayahs from one Surah (1–55 seconds), or upload a 1–60 second recording. Audio stays on your device until you choose to send it to Groq.',
+                  style: const TextStyle(color: quranMuted, height: 1.45)),
                 const SizedBox(height: 16),
                 Center(child: Icon(_recording ? Icons.mic : Icons.mic_none,
                   size: 38, color: _recording ? Colors.red.shade700 : quranBlue)),
@@ -477,7 +477,7 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
                       fontSize: 20, fontWeight: FontWeight.w700, color: quranInk)),
                   const SizedBox(height: 8),
                   Text(detection.status == 'matches'
-                    ? 'Confirm the verse you intended to recite. Recognition can be wrong.'
+                    ? 'Confirm the verse or passage you intended to recite. Recognition can be wrong.'
                     : 'Listen to your recording first. Try recording closer to the microphone in a quiet place, or choose the intended verse manually.',
                     style: const TextStyle(color: quranMuted, height: 1.5)),
                   if (detection.transcript.trim().isNotEmpty) ...[
@@ -494,9 +494,9 @@ class _RecitationScreenState extends State<RecitationScreen> with WidgetsBinding
                       const SizedBox(height: 8),
                       SelectableText(candidate.arabic, textDirection: TextDirection.rtl,
                         style: const TextStyle(fontSize: 23, height: 1.6, color: quranInk)),
-                      FilledButton(key: Key('recitation-confirm-${candidate.surah}-${candidate.ayah}'),
+                      FilledButton(key: Key('recitation-confirm-${candidate.surah}-${candidate.ayah}${candidate.endAyah == null ? '' : '-${candidate.endAyah}'}'),
                         onPressed: _locked || _playing ? null : () => _confirm(candidate),
-                        child: Text('Confirm ${candidate.chapterName} ${candidate.surah}:${candidate.ayah}')),
+                        child: Text('Confirm ${candidate.chapterName} ${candidate.surah}:${candidate.ayahRange}')),
                     ]),
                   ],
                   if (detection.moreCandidates) const Text(

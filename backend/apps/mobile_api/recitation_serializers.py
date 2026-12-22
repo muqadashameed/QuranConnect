@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .recitation_service import MAX_AUDIO_BYTES
+from .recitation_service import MAX_AUDIO_BYTES, MAX_PASSAGE_AYAHS
 
 
 class VerseSerializer(serializers.Serializer):
@@ -29,3 +29,10 @@ class RecitationSerializer(VerseSerializer, RecordingSerializer):
 
 class ConfirmRecitationSerializer(VerseSerializer):
     detection_token = serializers.CharField(max_length=32000)
+    end_ayah = serializers.IntegerField(min_value=1, max_value=286, required=False)
+
+    def validate(self, attrs):
+        end = attrs.get("end_ayah")
+        if end is not None and not attrs["ayah"] < end < attrs["ayah"] + MAX_PASSAGE_AYAHS:
+            raise serializers.ValidationError({"end_ayah": "Choose up to 10 consecutive ayahs."})
+        return attrs

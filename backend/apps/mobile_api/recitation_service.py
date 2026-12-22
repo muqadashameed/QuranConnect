@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 MAX_AUDIO_BYTES = 6 * 1024 * 1024
 MAX_SECONDS = 60
 MAX_WORDS = 300
+MAX_PASSAGE_AYAHS = 10
 DEFAULT_TRANSCRIPTION_MODEL = "whisper-large-v3"
 DISCLAIMER = (
     "Automated transcription-based wording match, not a Tajweed pronunciation "
@@ -196,6 +197,30 @@ def get_verse(surah, ayah):
     except Exception as exc:
         logger.warning("Mobile Quran index unavailable (%s)", type(exc).__name__)
         raise RecitationUnavailable() from None
+
+
+def _combine_verses(verses):
+    """Build a contiguous passage from canonical records, with no guessed text."""
+    first, last = verses[0], verses[-1]
+    if len(verses) == 1:
+        return first
+    return {
+        "surah": first["surah"], "ayah": first["ayah"], "end_ayah": last["ayah"],
+        "reference": f"Quran {first['surah']}:{first['ayah']}-{last['ayah']}",
+        "arabic": " ".join(verse["arabic"] for verse in verses),
+        "excerpt": "\n\n".join(verse["excerpt"] for verse in verses),
+    }
+
+
+def get_passage(surah, ayah, end_ayah):
+    """Read each exact ayah for a bounded, same-surah range."""
+    if not ayah < end_ayah < ayah + MAX_PASSAGE_AYAHS:
+        raise VerseNotFound()
+    verses = [get_verse(surah, number) for number in range(ayah, end_ayah + 1)]
+    passage = _combine_verses(verses)
+    if len(_tokens(passage["arabic"])) > MAX_WORDS:
+        raise RecitationUnavailable("Unsupported passage length.")
+    return passage
 
 
 def transcribe(wav_bytes):
@@ -390,8 +415,11 @@ def find_verse_candidates(transcript, verses):
         raise RecitationUnavailable("Unsupported transcript length.")
     heard_forms = set().union(*heard)
     exact, near = [], []
-    for verse in verses:
-        expected = [_variants(word) for word in _tokens(verse["arabic"])]
+    indexed = {(verse["surah"], verse["ayah"]): verse for verse in verses}
+    word_forms = {key: [_variants(word) for word in _tokens(verse["arabic"])]
+                  for key, verse in indexed.items()}
+    for key, verse in indexed.items():
+        expected = word_forms[key]
         if not expected or len(expected) > MAX_WORDS:
             continue
         if len(expected) == len(heard) and all(a & b for a, b in zip(expected, heard)):
@@ -411,10 +439,30 @@ def find_verse_candidates(transcript, verses):
         if score is not None and score >= 70 and matched >= 3:
             near.append((score, verse))
 
+    # Only exact normalized matches are accepted for multiple ayahs. Each
+    # full constituent must match the next transcript words; missing index
+    # records, gaps, reversed words and cross-surah boundaries cannot match.
+    for surah, start in indexed:
+        matched_verses = []
+        offset = 0
+        for ayah in range(start, start + MAX_PASSAGE_AYAHS):
+            key = (surah, ayah)
+            forms = word_forms.get(key)
+            if not forms or offset + len(forms) > len(heard):
+                break
+            if not all(a & b for a, b in zip(forms, heard[offset:offset + len(forms)])):
+                break
+            matched_verses.append(indexed[key])
+            offset += len(forms)
+            if offset == len(heard):
+                if len(matched_verses) > 1:
+                    exact.append(_combine_verses(matched_verses))
+                break
+
     # Identical short verses occur in different places. Show the references
     # separately and require the learner's confirmation even for exact matches.
     if exact:
-        ordered = sorted(exact, key=lambda verse: (verse["surah"], verse["ayah"]))
+        ordered = sorted(exact, key=lambda verse: (verse["surah"], verse["ayah"], verse.get("end_ayah", verse["ayah"])))
     else:
         ordered = [verse for _, verse in sorted(
             near, key=lambda item: (-item[0], item[1]["surah"], item[1]["ayah"]),
