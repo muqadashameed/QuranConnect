@@ -25,7 +25,8 @@ loads its ONNX file directly via ONNX Runtime and does not import PyTorch or
 Silero's Python helpers. This avoids downloading a large unused PyTorch
 dependency. The detector is required for both recognition endpoints and
 fails closed if its dependencies or model asset are unavailable. There is
-no runtime model download. There are no new database migrations.
+no runtime model download. For optional saved practice history, apply the
+mobile_api migrations as described in [MOBILE_RECITATION_PROGRESS.md](MOBILE_RECITATION_PROGRESS.md).
 
 Run:
 
@@ -129,7 +130,12 @@ some noises or other speakers can be accepted. Test both quiet and normal
 recitation on real devices; preserve correct abstention rather than treating
 the detector as an acoustic quality or pronunciation score.
 The backend
-does not save the recording or result in a database or persistent media folder.
+does not save the recording, raw transcript or full word alignment in a
+database or persistent media folder. Student accounts may explicitly save a
+minimal wording-practice summary using a server-signed history token returned
+with a scored result; nothing is saved by analysis or detection alone.
+See [MOBILE_RECITATION_PROGRESS.md](MOBILE_RECITATION_PROGRESS.md) for the
+history/progress endpoints, token lifetime and deletion controls.
 Django may temporarily spool an uploaded file during the request. Compressed
 imports use a private temporary directory and a restricted FFmpeg invocation
 with explicit demuxers, local-only protocols, external MOV references disabled,
@@ -140,5 +146,6 @@ retention is governed by the provider's policy and account configuration; do not
 promise zero retention. Production requires HTTPS, ingress body-size limits,
 privacy/consent review, and stronger shared rate limiting. These are local
 development settings, not deployment settings.
+
 
 

@@ -94,3 +94,54 @@ class MobileLessonReview(models.Model):
                 name="mobile_lesson_review_rating_range",
             ),
         ]
+
+
+
+class MobileRecitationAttempt(models.Model):
+    """A learner's explicitly saved, server-scored wording practice result."""
+
+    class Source(models.TextChoices):
+        MANUAL = "manual", "Manual"
+        AUTOMATIC = "automatic", "Automatic"
+
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="mobile_recitation_attempts",
+    )
+    attempt_id = models.UUIDField()
+    source = models.CharField(max_length=9, choices=Source.choices)
+    surah = models.PositiveSmallIntegerField()
+    ayah = models.PositiveSmallIntegerField()
+    end_ayah = models.PositiveSmallIntegerField()
+    word_match_percent = models.PositiveSmallIntegerField()
+    correct_count = models.PositiveSmallIntegerField()
+    different_count = models.PositiveSmallIntegerField()
+    missing_count = models.PositiveSmallIntegerField()
+    extra_count = models.PositiveSmallIntegerField()
+    # Canonical expected Quran words only, never the learner's transcript.
+    review_words = models.JSONField(default=list, blank=True)
+    practiced_at = models.DateTimeField()
+    saved_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-practiced_at", "-id"]
+        indexes = [
+            models.Index(fields=["student", "-practiced_at", "-id"], name="mobile_recitation_history_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(fields=["student", "attempt_id"], name="mobile_recitation_attempt_unique"),
+            models.CheckConstraint(
+                condition=models.Q(surah__gte=1, surah__lte=114, ayah__gte=1, ayah__lte=286,
+                                   end_ayah__gte=models.F("ayah"), end_ayah__lte=286)
+                & models.Q(end_ayah__lte=models.F("ayah") + 9),
+                name="mobile_recitation_range_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(word_match_percent__lte=100, correct_count__lte=300,
+                                   different_count__lte=300, missing_count__lte=300, extra_count__lte=300),
+                name="mobile_recitation_counts_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(source__in=["manual", "automatic"]),
+                name="mobile_recitation_source_valid",
+            ),
+        ]

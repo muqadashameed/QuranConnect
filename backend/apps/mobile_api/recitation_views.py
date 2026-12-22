@@ -1,4 +1,7 @@
+from uuid import uuid4
+
 from django.core import signing
+from django.utils import timezone
 
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
@@ -11,6 +14,7 @@ from .recitation_service import (
     InvalidRecording, RecitationUnavailable, VerseNotFound,
     analyze_recitation, detect_recitation, get_passage, get_verse, prepare_audio, result_from_transcript,
 )
+from .recitation_progress import with_history_token
 from .views import PrivateAPIView
 
 
@@ -49,7 +53,8 @@ class AnalyzeRecitationView(PrivateAPIView):
         data = serializer.validated_data
         try:
             wav_bytes = prepare_audio(data["audio_file"])
-            return Response(analyze_recitation(data["surah"], data["ayah"], wav_bytes))
+            result = analyze_recitation(data["surah"], data["ayah"], wav_bytes)
+            return Response(with_history_token(request.user, result, source="manual"))
         except InvalidRecording as exc:
             return Response({"audio_file": [str(exc)]}, status=400)
         except VerseNotFound:
@@ -76,7 +81,8 @@ class DetectRecitationView(PrivateAPIView):
             # The learner already sees the transcript. A signed, short-lived
             # token binds it to the authenticated user without storing audio.
             result["detection_token"] = signing.dumps(
-                {"user": str(request.user.pk), "transcript": result["transcript"]},
+                {"user": str(request.user.pk), "transcript": result["transcript"],
+                 "attempt_id": str(uuid4()), "practiced_at": timezone.now().isoformat()},
                 salt=DETECTION_SALT, compress=True,
             )
             return Response(result)
@@ -118,8 +124,17 @@ class ConfirmRecitationView(PrivateAPIView):
                 get_passage(data["surah"], data["ayah"], data["end_ayah"])
                 if "end_ayah" in data else get_verse(data["surah"], data["ayah"])
             )
-            return Response(result_from_transcript(verse, payload["transcript"]))
+            result = result_from_transcript(verse, payload["transcript"])
+            # Older, already issued detection tokens remain usable for
+            # confirmation, but have no stable attempt ID for history.
+            if payload.get("attempt_id") and payload.get("practiced_at"):
+                result = with_history_token(
+                    request.user, result, source="automatic",
+                    attempt_id=payload["attempt_id"], practiced_at=payload["practiced_at"],
+                )
+            return Response(result)
         except VerseNotFound:
             return _not_found()
         except RecitationUnavailable:
             return _unavailable()
+
