@@ -2,9 +2,10 @@
 
 from array import array
 from collections import deque
+from functools import lru_cache
+from importlib.metadata import distribution
 import io
 import logging
-import math
 import os
 import shutil
 import subprocess
@@ -173,166 +174,73 @@ def _vad_samples(pcm, source_rate):
     return resampled, rate
 
 
-def _has_periodic_voicing(samples, rate):
-    """Look for repeatable pitch in near-stationary audio, not intelligibility.
+@lru_cache(maxsize=1)
+def _speech_session():
+    """Load only the pinned Silero ONNX asset, without importing PyTorch.
 
-    Downsample the detector's 16 kHz copy to 8 kHz. Five 40 ms frames
-    with normalized autocorrelation >= 0.6 at plausible pitch lags
-    provide a conservative exemption for sustained voiced recitation.
-    No higher volume threshold is imposed; this is not a pitch score.
+    The model is installed explicitly with the official silero-vad wheel.
+    There is no model download or external request during audio processing.
     """
-    if rate == 16000:
-        samples = [(samples[i] + samples[i + 1]) / 2
-                   for i in range(0, len(samples) - 1, 2)]
-    count = 0
-    for offset in range(0, len(samples) - 319, 320):
-        frame = samples[offset:offset + 320]
-        mean = sum(frame) / 320
-        centered = [value - mean for value in frame]
-        squares = [0.0]
-        for value in centered:
-            squares.append(squares[-1] + value * value)
-        if squares[-1] < 320 * 20 ** 2:
-            continue
-        # 8 kHz, lag 16–123 samples: roughly 65–500 Hz. Multiples of
-        # shorter pitch periods also match; avoid a zero-lag peak.
-        for lag in range(16, 124):
-            cross = sum(a * b for a, b in zip(centered[:-lag], centered[lag:]))
-            left = squares[320 - lag]
-            right = squares[-1] - squares[lag]
-            if cross > 0 and left > 0 and right > 0 and cross * cross >= 0.36 * left * right:
-                count += 1
-                if count >= 5:
-                    return True
-                break
-    return False
+    import onnxruntime
 
-
-def _is_stationary_noise(energy, samples, rate):
-    """Reject flat background energy despite codec-induced frame variation."""
-    active = sorted(level for level in energy if level >= 20 ** 2)
-    if not active:
-        return True
-    lower = active[len(active) // 10]
-    upper = active[(len(active) - 1) * 9 // 10]
-    # Preserve the original very-flat veto for sustained hiss/hum.
-    if upper <= lower * 1.21:
-        return True
-
-    # Lossy MP3/AAC compression can introduce short bursts and frame-level
-    # energy variation even for stationary noise. Average contiguous 100 ms
-    # blocks (five 20 ms frames); ignore padding and transitions into silence.
-    smoothed = sorted(
-        sum(energy[i:i + 5]) / 5
-        for i in range(0, len(energy) - 4, 5)
-        if all(level >= 20 ** 2 for level in energy[i:i + 5])
+    model = distribution("silero-vad").locate_file("silero_vad/data/silero_vad.onnx")
+    options = onnxruntime.SessionOptions()
+    options.intra_op_num_threads = 1
+    options.inter_op_num_threads = 1
+    return onnxruntime.InferenceSession(
+        str(model), sess_options=options, providers=["CPUExecutionProvider"],
     )
-    if len(smoothed) < 5:
-        return False
-    lower = smoothed[len(smoothed) // 10]
-    upper = smoothed[(len(smoothed) - 1) * 9 // 10]
-    # Use a wider RMS tolerance only with a second, independent check
-    # for periodic voicing, so a quiet sustained vowel is not rejected
-    # merely because its envelope is relatively even.
-    return upper <= lower * 1.35 ** 2 and not _has_periodic_voicing(samples, rate)
 
 
-def _speech_band_copy(samples, rate):
-    """Second-order 150 Hz high-pass on a detector-only copy.
+def _has_sustained_speech(samples, rate, session):
+    """Require at least 256 ms of probable speech within 640 ms.
 
-    Compare remaining AC power against the original to identify recordings
-    dominated by low-frequency microphone/room rumble. Do not alter the
-    recording played by the learner or sent for transcription.
+    Silero's recurrent state/context belong to this recording only, never
+    to the shared ONNX session. Both supported rates use 32 ms frames.
+    A bounded gain on quiet samples helps recitation at low microphone
+    levels; the bytes submitted to ASR are never amplified or changed.
     """
-    omega = 2 * math.pi * 150 / rate
-    cosine = math.cos(omega)
-    alpha = math.sin(omega) / math.sqrt(2)
-    norm = 1 + alpha
-    b0 = (1 + cosine) / (2 * norm)
-    b1, b2 = -2 * b0, b0
-    a1, a2 = -2 * cosine / norm, (1 - alpha) / norm
-    previous, older = samples[0], samples[0]
-    last, before_last = 0.0, 0.0
-    filtered = array("h")
-    filtered_power = 0.0
-    for sample in samples:
-        value = (b0 * sample + b1 * previous + b2 * older
-                 - a1 * last - a2 * before_last)
-        older, previous = previous, sample
-        before_last, last = last, value
-        filtered_power += value * value
-        filtered.append(max(-32768, min(32767, round(value))))
-    total_power = sum(sample * sample for sample in samples) - sum(samples) ** 2 / len(samples)
-    return filtered, filtered_power / total_power if total_power > 0 else 0.0
+    import numpy as np
 
-
-def _has_sustained_speech(samples, rate, detector):
-    frame_size = rate // 50
-    recent = deque(maxlen=30)
-    for offset in range(0, len(samples) - frame_size + 1, frame_size):
-        recent.append(detector.is_speech(samples[offset:offset + frame_size].tobytes(), rate))
-        if sum(recent) >= 12:
+    audio = np.asarray(samples, dtype=np.float32) / 32768.0
+    peak = float(np.max(np.abs(audio)))
+    if peak == 0:
+        return False
+    # Amplify only quiet inputs, by at most 4x and never into clipping.
+    audio *= max(1.0, min(4.0, 0.25 / peak))
+    frame_size = 512 if rate == 16000 else 256
+    context_size = frame_size // 8
+    state = np.zeros((2, 1, 128), dtype=np.float32)
+    context = np.zeros((1, context_size), dtype=np.float32)
+    sample_rate = np.array(rate, dtype=np.int64)
+    recent = deque(maxlen=20)
+    for offset in range(0, len(audio) - frame_size + 1, frame_size):
+        frame = np.concatenate((context, audio[None, offset:offset + frame_size]), axis=1)
+        probability, state = session.run(None, {
+            "input": frame, "state": state, "sr": sample_rate,
+        })
+        context = frame[:, -context_size:]
+        confidence = float(probability.item())
+        if not np.isfinite(confidence) or not 0 <= confidence <= 1:
+            raise ValueError("Invalid speech detector output")
+        recent.append(confidence >= 0.5)
+        if sum(recent) >= 8:
             return True
     return False
 
 
 def _require_speech_activity(wav_bytes):
-    """Gate noise-only audio locally before either upload endpoint calls Groq.
-
-    WebRTC VAD mode 2 distinguishes speech-like activity from many kinds of
-    noise. Require at least 240 ms of voiced 20 ms frames within 600 ms,
-    rather than trusting a single positive frame (e.g. startup noise).
-    A very flat energy envelope is additional evidence of stationary noise.
-    These thresholds are heuristics, not a Tajweed or speech-quality score.
-    """
-    try:
-        import webrtcvad
-    except ImportError:
-        raise RecitationUnavailable("Voice activity detection is not configured.") from None
-
+    """Reject noise-only audio before either endpoint calls Groq."""
     with wave.open(io.BytesIO(wav_bytes), "rb") as recording:
         samples, rate = _vad_samples(
             recording.readframes(recording.getnframes()), recording.getframerate(),
         )
-
-    frame_size = rate // 50  # 20 ms
-    vad = webrtcvad.Vad(2)
-    voiced = deque(maxlen=30)
-    sustained = False
-    energy = []
     try:
-        for offset in range(0, len(samples) - frame_size + 1, frame_size):
-            frame = samples[offset:offset + frame_size]
-            mean = sum(frame) / frame_size
-            energy.append(sum((sample - mean) ** 2 for sample in frame) / frame_size)
-            # Continue measuring the envelope even after a voiced window.
-            if not sustained:
-                voiced.append(vad.is_speech(frame.tobytes(), rate))
-                sustained = sum(voiced) >= 12
+        has_speech = _has_sustained_speech(samples, rate, _speech_session())
     except Exception as exc:
-        logger.warning("Mobile voice activity detector unavailable (%s)", type(exc).__name__)
-        raise RecitationUnavailable() from None
-
-    # Loud stationary noise can also fool VAD; smooth over compressed
-    # frame variability and look for periodic voicing before rejecting.
-    rejected = not sustained or _is_stationary_noise(energy, samples, rate)
-    if not rejected:
-        try:
-            speech_band, remaining_power = _speech_band_copy(samples, rate)
-            # The real silent-emulator regression retained only ~17% of its
-            # power after high-pass filtering, and mode 2 misclassified the
-            # rumble as sustained speech. In this noise-dominated case only,
-            # require corroboration by stricter VAD on either the original
-            # or the high-passed copy. Quiet ordinary speech still uses mode 2.
-            if remaining_power < 0.25:
-                rejected = not (
-                    _has_sustained_speech(samples, rate, webrtcvad.Vad(3))
-                    or _has_sustained_speech(speech_band, rate, webrtcvad.Vad(3))
-                )
-        except Exception as exc:
-            logger.warning("Mobile rumble check unavailable (%s)", type(exc).__name__)
-            raise RecitationUnavailable() from None
-    if rejected:
+        logger.warning("Mobile speech activity detector unavailable (%s)", type(exc).__name__)
+        raise RecitationUnavailable("Voice activity detection is not configured or unavailable.") from None
+    if not has_speech:
         raise InvalidRecording(
             "No clear voice detected. The recording may be silent or contain only background noise. "
             "Please record again in a quiet place."
@@ -710,3 +618,4 @@ def detect_recitation(wav_bytes):
     except Exception as exc:
         logger.warning("Mobile recitation detection unavailable (%s)", type(exc).__name__)
         raise RecitationUnavailable() from None
+

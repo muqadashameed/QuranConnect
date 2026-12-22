@@ -4,5 +4,8 @@ psycopg2-binary==2.9.13
 Pillow==13.0.0
 python-dotenv==1.2.4
 dj-database-url==3.2.0
-# Local voice-activity detection before Groq recitation uploads.
-webrtcvad-wheels==2.0.14.post1
+# CPU-only neural voice activity detection before Groq recitation uploads.
+# Also install the model asset: python -m pip install --no-deps silero-vad==6.2.3
+onnxruntime>=1.20,<2
+numpy>=1.26,<3
+

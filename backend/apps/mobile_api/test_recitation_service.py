@@ -14,7 +14,6 @@ from unittest import TestCase, skipUnless
 from unittest.mock import Mock, patch
 
 from .recitation_service import (
-    _has_sustained_speech, _is_stationary_noise, _speech_band_copy, _vad_samples,
     InvalidRecording, RecitationUnavailable, VerseNotFound, analyze_recitation,
     compare_words, get_verse, prepare_audio, prepare_wav, transcribe,
 )
@@ -48,22 +47,50 @@ def pcm_wav(samples, rate=16000):
 
 
 def speech_like_wav(rate=16000, seconds=2, amplitude=4000):
-    # Synthetic modulated harmonic fixture, not real recitation. It varies
-    # in energy and frequency bands to exercise the native voice detector.
-    samples = [
-        int(amplitude * (0.15 + 0.85 * math.sin(math.pi * i / rate * 3) ** 2) * (
-            0.5 * math.sin(2 * math.pi * 140 * i / rate)
-            + 0.3 * math.sin(2 * math.pi * 700 * i / rate)
-            + 0.2 * math.sin(2 * math.pi * 1260 * i / rate)
-        ))
-        for i in range(rate * seconds)
-    ]
+    # Generated English Flite speech, not a learner recording or Quran text.
+    # A checked-in fixture allows real neural VAD tests even on macOS builds
+    # of FFmpeg that lack the Flite filter. Adjust level/rate deterministically.
+    path = Path(__file__).with_name("test_fixtures") / "synthetic_speech.wav"
+    with wave.open(str(path), "rb") as wav:
+        pcm = wav.readframes(wav.getnframes())
+        original_rate = wav.getframerate()
+    signal = struct.unpack(f"<{len(pcm) // 2}h", pcm)
+    peak = max(abs(sample) for sample in signal)
+    samples = []
+    for i in range(rate * seconds):
+        position = i * original_rate / rate
+        index = int(position)
+        if index >= len(signal):
+            samples.append(0)
+            continue
+        fraction = position - index
+        following = signal[min(index + 1, len(signal) - 1)]
+        value = signal[index] * (1 - fraction) + following * fraction
+        samples.append(round(value * amplitude / peak))
     return pcm_wav(samples, rate)
 
 
 def noise_wav(rate=16000, seconds=4, amplitude=250):
     rng = random.Random(42)
     return pcm_wav([rng.randint(-amplitude, amplitude) for _ in range(rate * seconds)], rate)
+
+
+def room_noise_wav():
+    # Generated noise with intermittent bursts and changing spectral
+    # balance, unlike a constant hiss or the previous low-frequency hum.
+    rng = random.Random(327)
+    rate = 16000
+    low, mid = 0.0, 0.0
+    samples = []
+    for i in range(rate * 5):
+        t = i / rate
+        noise = rng.gauss(0, 1)
+        low = 0.98 * low + 0.02 * noise
+        mid = 0.85 * mid + 0.15 * noise
+        envelope = 0.2 + 0.8 * math.sin(2 * math.pi * 0.7 * t) ** 2
+        envelope += 2 * math.exp(-((t - 2.2) / 0.06) ** 2)
+        samples.append(round(250 * envelope * (0.8 * low + 0.2 * mid + 0.04 * noise)))
+    return pcm_wav(samples)
 
 
 class RecordingTests(TestCase):
@@ -133,16 +160,22 @@ class VoiceActivityTests(TestCase):
                 with self.assertRaisesRegex(InvalidRecording, "No clear voice detected"):
                     prepare_audio(named_audio("noise.wav", raw))
 
-    def test_nearly_flat_periodic_voicing_is_not_rejected_by_codec_check(self):
-        # The broader codec-noise check must not discard a sustained pitch
-        # solely because its frame energy has a relatively even envelope.
-        raw = pcm_wav([int(500 * math.sin(2 * math.pi * 140 * i / 16000))
-                       for i in range(16000 * 2)])
-        with wave.open(io.BytesIO(raw), "rb") as wav:
-            samples, rate = _vad_samples(wav.readframes(wav.getnframes()), wav.getframerate())
-        # Frame power varies 40%, while 100 ms averages are almost constant.
-        energy = [1000, 1400] * 50
-        self.assertFalse(_is_stationary_noise(energy, samples, rate))
+    def test_modulated_harmonics_without_speech_are_rejected(self):
+        # Periodicity and a changing envelope alone do not prove speech.
+        rate = 16000
+        for amplitude in (250, 4000):
+            samples = [
+                round(amplitude * (0.15 + 0.85 * math.sin(math.pi * i / rate * 3) ** 2) * (
+                    0.5 * math.sin(2 * math.pi * 140 * i / rate)
+                    + 0.3 * math.sin(2 * math.pi * 700 * i / rate)
+                    + 0.2 * math.sin(2 * math.pi * 1260 * i / rate)
+                ))
+                for i in range(rate * 2)
+            ]
+            with self.subTest(amplitude=amplitude), self.assertRaisesRegex(
+                InvalidRecording, "No clear voice detected",
+            ):
+                prepare_audio(named_audio("tones.wav", pcm_wav(samples, rate)))
 
     def test_stationary_noise_with_silent_padding_is_rejected(self):
         rng = random.Random(42)
@@ -153,7 +186,6 @@ class VoiceActivityTests(TestCase):
     def test_modulated_low_frequency_rumble_is_not_recitation(self):
         # Reproduce the measured failure using a generated signal rather
         # than retaining the learner's private microphone recording.
-        import webrtcvad
         rate, amplitude = 16000, 220
         rng = random.Random(345)
         samples = []
@@ -168,22 +200,26 @@ class VoiceActivityTests(TestCase):
             samples.append(round(amplitude * rumble * envelope + rng.gauss(0, amplitude * 0.025)))
         raw = pcm_wav(samples, rate)
         self.assertEqual(prepare_wav(io.BytesIO(raw)), raw)
-        with wave.open(io.BytesIO(raw), "rb") as wav:
-            signal, vad_rate = _vad_samples(wav.readframes(wav.getnframes()), rate)
-        _, remaining_power = _speech_band_copy(signal, vad_rate)
-        self.assertLess(remaining_power, 0.25)
-        self.assertTrue(_has_sustained_speech(signal, vad_rate, webrtcvad.Vad(2)))
-        self.assertFalse(_has_sustained_speech(signal, vad_rate, webrtcvad.Vad(3)))
         with self.assertRaisesRegex(InvalidRecording, "No clear voice detected"):
             prepare_audio(named_audio("rumble.wav", raw))
 
-    def test_quiet_voice_retains_speech_band_energy(self):
+    def test_quiet_spoken_voice_is_accepted(self):
         raw = speech_like_wav(amplitude=250)
-        with wave.open(io.BytesIO(raw), "rb") as wav:
-            signal, rate = _vad_samples(wav.readframes(wav.getnframes()), wav.getframerate())
-        _, remaining_power = _speech_band_copy(signal, rate)
-        self.assertGreater(remaining_power, 0.25)
         self.assertEqual(prepare_audio(named_audio("quiet.wav", raw)), raw)
+
+    def test_irregular_quiet_room_noise_is_rejected(self):
+        raw = room_noise_wav()
+        self.assertEqual(prepare_wav(io.BytesIO(raw)), raw)
+        with self.assertRaisesRegex(InvalidRecording, "No clear voice detected"):
+            prepare_audio(named_audio("room.wav", raw))
+
+    def test_detector_state_is_isolated_per_recording(self):
+        voice = speech_like_wav()
+        noise = noise_wav()
+        self.assertEqual(prepare_audio(named_audio("voice.wav", voice)), voice)
+        with self.assertRaises(InvalidRecording):
+            prepare_audio(named_audio("noise.wav", noise))
+        self.assertEqual(prepare_audio(named_audio("voice.wav", voice)), voice)
 
     def test_stationary_electrical_hum_does_not_count_as_speech(self):
         rate = 16000
@@ -199,8 +235,8 @@ class VoiceActivityTests(TestCase):
                     raw = speech_like_wav(rate=rate, amplitude=amplitude)
                     self.assertEqual(prepare_audio(named_audio("voice.wav", raw)), raw)
 
-    @patch.dict(sys.modules, {"webrtcvad": None})
-    def test_missing_detector_fails_closed(self):
+    @patch(f"{SERVICE}._speech_session", side_effect=ImportError("missing model"))
+    def test_missing_detector_fails_closed(self, session):
         with self.assertRaises(RecitationUnavailable):
             prepare_audio(named_audio("voice.wav", speech_like_wav()))
 
@@ -247,7 +283,7 @@ class CompressedRecordingTests(TestCase):
     def test_real_mp3_and_m4a_are_decoded_to_clean_pcm(self):
         with tempfile.TemporaryDirectory() as directory:
             for extension in ("mp3", "m4a"):
-                # Modulated harmonic fixture, no Quran text or personal recording.
+                # Generated speech, no Quran text or personal recording.
                 source = Path(directory) / "voice.wav"
                 source.write_bytes(speech_like_wav())
                 path = Path(directory) / f"voice.{extension}"
@@ -485,3 +521,4 @@ class RecitationServiceTests(TestCase):
         with self.assertRaises(RecitationUnavailable) as error:
             analyze_recitation(2, 1, wav_fixture())
         self.assertNotIn("private details", str(error.exception))
+

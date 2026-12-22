@@ -8,7 +8,7 @@ from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 from .recitation_service import RecitationUnavailable, VerseNotFound
-from .test_recitation_service import VERSE, noise_wav, speech_like_wav
+from .test_recitation_service import VERSE, noise_wav, room_noise_wav, speech_like_wav
 
 ROOT = "/api/v1/recitation/"
 VIEW = "apps.mobile_api.recitation_views"
@@ -73,10 +73,12 @@ class RecitationEndpointTests(APITestCase):
 
     @patch(f"{SERVICE}.transcribe")
     def test_noise_only_audio_rejected_before_manual_transcription(self, provider):
-        response = self.upload(audio_file=SimpleUploadedFile("noise.wav", noise_wav(), "audio/wav"))
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("No clear voice detected", str(response.data["audio_file"]))
-        provider.assert_not_called()
+        for raw in (noise_wav(), room_noise_wav()):
+            with self.subTest(size=len(raw)):
+                response = self.upload(audio_file=SimpleUploadedFile("noise.wav", raw, "audio/wav"))
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("No clear voice detected", str(response.data["audio_file"]))
+                provider.assert_not_called()
 
     @patch(f"{VIEW}.analyze_recitation")
     def test_malformed_audio_does_not_reach_provider(self, analyze):
@@ -242,10 +244,12 @@ class AutomaticDetectionEndpointTests(APITestCase):
 
     @patch(f"{SERVICE}.transcribe")
     def test_noise_only_audio_rejected_before_automatic_transcription(self, provider):
-        response = self.detect(audio_file=SimpleUploadedFile("noise.wav", noise_wav(), "audio/wav"))
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("No clear voice detected", str(response.data["audio_file"]))
-        provider.assert_not_called()
+        for raw in (noise_wav(), room_noise_wav()):
+            with self.subTest(size=len(raw)):
+                response = self.detect(audio_file=SimpleUploadedFile("noise.wav", raw, "audio/wav"))
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("No clear voice detected", str(response.data["audio_file"]))
+                provider.assert_not_called()
 
     @patch(f"{VIEW}.detect_recitation")
     def test_invalid_audio_does_not_reach_transcription(self, detect):
@@ -265,3 +269,4 @@ class AutomaticDetectionEndpointTests(APITestCase):
         self.assertEqual(self.client.post(ROOT + "analyze/", payload, format="multipart").status_code, 200)
         self.assertEqual(self.detect().status_code, 429)
         self.assertEqual(detect.call_count, 4)
+

@@ -14,10 +14,18 @@ to whisper-large-v3. MOBILE_AI_TUTOR_CHROMA_PATH selects the existing index.
 MP3 and M4A import also require the FFmpeg executable on the Django server.
 On macOS with Homebrew, install it once with `brew install ffmpeg`, then check
 `ffmpeg -version` in the same terminal used to start Django. WAV recording and
-upload work without FFmpeg. Install the local WebRTC voice activity detector
-from `requirements-mobile-dev.txt` (`python -m pip install -r requirements-mobile-dev.txt`).
-It is required for the recording endpoints; a missing detector fails closed
-without contacting Groq. There are no new database migrations.
+upload work without FFmpeg. Install the CPU neural speech detector and its
+model in the same backend virtual environment:
+
+    python -m pip install -r requirements-mobile-dev.txt
+    python -m pip install --no-deps silero-vad==6.2.3
+
+The second command installs the official Silero model asset; QuranConnect
+loads its ONNX file directly via ONNX Runtime and does not import PyTorch or
+Silero's Python helpers. This avoids downloading a large unused PyTorch
+dependency. The detector is required for both recognition endpoints and
+fails closed if its dependencies or model asset are unavailable. There is
+no runtime model download. There are no new database migrations.
 
 Run:
 
@@ -87,32 +95,28 @@ Groq for transcription and obtain the learner's consent. The API reconstructs
 PCM WAV without file metadata or the original filename; it does not send the
 selected verse or account details to the transcription provider. An energy gate rejects near-silent, DC-only or click-only audio before
 transcription (at least 200 ms of nontrivial AC activity). A second server-side
-voice-activity check uses WebRTC VAD mode 2 on 20 ms frames at 8/16 kHz.
-Both recorded and imported audio require 12 voiced frames within a 30-frame
-window (240 ms in 600 ms), and exceptionally flat RMS envelopes are rejected
-to catch sustained stationary noise. For codec-induced short-frame variation,
-the detector also examines contiguous 100 ms active-energy blocks. A nearly
-constant smoothed envelope (middle 80% of RMS levels within 35%) is rejected
-only without repeatable pitch evidence in at least five 40 ms frames; the
-broader check therefore does not automatically reject sustained voiced audio.
-Real emulator audio also exhibited modulated low-frequency rumble, which
-could pass mode 2 despite containing no intended speech. A second-order
-150 Hz high-pass on a detector-only copy estimates the remaining AC power.
-If less than 25% remains, require the same sustained-voice window from VAD
-mode 3 on either the original or high-passed copy before contacting Groq.
-Normal speech remains on mode 2; no additional absolute loudness minimum
-or filtering of the transcription audio is applied. Audio goes through these checks locally
-on the server after upload and before Groq; no extra external request or audio
-storage is introduced. The detector uses a resampled copy, not the original
-waveform submitted to transcription. Groq is requested in verbose JSON format; the service
+voice-activity check uses the locally installed Silero neural model (ONNX
+Runtime, CPU) instead of the earlier WebRTC and noise-envelope heuristics.
+The earlier heuristics passed some actual low-level, changing microphone
+noise, which Whisper transcribed as unrelated Arabic words. Both recorded
+and imported audio must now contain at least eight 32 ms frames with
+speech probability >= 0.5 within a 640 ms window. Low-level audio receives
+at most fourfold gain on the detector-only copy, without clipping; the
+original PCM submitted for transcription is not modified. Recurrent model
+state resets for each recording; the ONNX session can be shared. The check
+rejects background-noise-only clips before sending them to Groq, returns
+a clear recording error, and does not create a transcript or verse match.
+It runs locally on the Django server, with no additional external service
+or storage. Groq is requested in verbose JSON format; the service
 abstains when every segment has very high no-speech probability (>= 0.95)
 or both moderate no-speech probability (>= 0.6) and low confidence
 (avg_logprob <= -1.0). Exact standalone non-Quran caption artifacts (including
 the observed Arabic subscribe-to-channel and caption-credit phrases) and
 non-Arabic-only results are withheld as no_transcript before matching or
 scoring. Ordinary Arabic words within a larger transcript are not removed.
-The thresholds are heuristic; WebRTC VAD is a speech activity classifier,
-not trained specifically for Quran recitation. Real speech can be missed and
+Silero VAD is a general speech activity classifier, not trained specifically
+for Quran recitation. The probability threshold is a heuristic, not a
+recitation-quality score. Real speech can be missed and
 some noises or other speakers can be accepted. Test both quiet and normal
 recitation on real devices; preserve correct abstention rather than treating
 the detector as an acoustic quality or pronunciation score.
@@ -128,3 +132,4 @@ retention is governed by the provider's policy and account configuration; do not
 promise zero retention. Production requires HTTPS, ingress body-size limits,
 privacy/consent review, and stronger shared rate limiting. These are local
 development settings, not deployment settings.
+
