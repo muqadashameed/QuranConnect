@@ -11,6 +11,7 @@ class Notification(models.Model):
         ("verification", "Verification"),
         ("completion", "Lesson completion"),
         ("review", "Scholar review"),
+        ("schedule", "Lesson scheduling"),
     ]
 
     user = models.ForeignKey(
@@ -39,3 +40,4 @@ class Notification(models.Model):
 
     class Meta:
         db_table = "notification_table"
+

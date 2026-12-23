@@ -145,3 +145,98 @@ class MobileRecitationAttempt(models.Model):
                 name="mobile_recitation_source_valid",
             ),
         ]
+
+
+
+class MobileScholarAvailability(models.Model):
+    """A scholar's concrete availability window, stored as aware UTC times."""
+
+    scholar = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="mobile_availability",
+    )
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["starts_at", "pk"]
+        indexes = [
+            models.Index(fields=["scholar", "starts_at"], name="mobile_availability_start_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["scholar", "starts_at", "ends_at"], name="mobile_availability_unique",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(ends_at__gt=models.F("starts_at")),
+                name="mobile_availability_time_valid",
+            ),
+        ]
+
+
+class MobileLessonSchedule(models.Model):
+    """One time arrangement per awarded request, independent of the wallet."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending confirmation"
+        SCHEDULED = "scheduled", "Scheduled"
+        CANCELLED = "cancelled", "Cancelled"
+        COMPLETED = "completed", "Completed"
+
+    job = models.OneToOneField(
+        "bookings.Job", on_delete=models.CASCADE, related_name="mobile_schedule",
+    )
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="mobile_student_schedules",
+    )
+    scholar = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="mobile_scholar_schedules",
+    )
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    # An initial pending schedule uses starts_at/ends_at. A pending change
+    # holds an alternative range without moving the confirmed time.
+    proposed_starts_at = models.DateTimeField(null=True, blank=True)
+    proposed_ends_at = models.DateTimeField(null=True, blank=True)
+    proposed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="mobile_schedule_proposals",
+        null=True, blank=True,
+    )
+    revision = models.PositiveIntegerField(default=1)
+    reminder_sent_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["starts_at", "pk"]
+        indexes = [
+            models.Index(fields=["student", "status", "starts_at"], name="mobile_schedule_student_idx"),
+            models.Index(fields=["scholar", "status", "starts_at"], name="mobile_schedule_scholar_idx"),
+            models.Index(fields=["status", "starts_at"], name="mobile_schedule_due_idx"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(ends_at__gt=models.F("starts_at"), revision__gte=1)
+                & ~models.Q(student=models.F("scholar")),
+                name="mobile_schedule_range_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(proposed_by__isnull=True)
+                | models.Q(proposed_by=models.F("student"))
+                | models.Q(proposed_by=models.F("scholar")),
+                name="mobile_schedule_proposer_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(status="pending", proposed_by__isnull=False,
+                             proposed_starts_at__isnull=True, proposed_ends_at__isnull=True)
+                    | models.Q(status="scheduled", proposed_by__isnull=False,
+                               proposed_starts_at__isnull=False, proposed_ends_at__isnull=False,
+                               proposed_ends_at__gt=models.F("proposed_starts_at"))
+                    | models.Q(status__in=["scheduled", "cancelled", "completed"], proposed_by__isnull=True,
+                               proposed_starts_at__isnull=True, proposed_ends_at__isnull=True)
+                ),
+                name="mobile_schedule_state_valid",
+            ),
+        ]

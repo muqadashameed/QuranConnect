@@ -9,6 +9,7 @@ from apps.payments.models import EscrowRecord, WalletTransaction
 
 from .authentication import can_use_mobile
 from .models import MobileLessonCompletion
+from .scheduling_service import complete_scheduled_time
 from .wallet_service import MAX_BALANCE, lock_wallet, test_deposits_enabled, wallet_summary
 
 
@@ -178,4 +179,6 @@ def complete_lesson(student, job_id):
         student_notification=student_alert, scholar_notification=scholar_alert,
         scholar_project_notification=project_alert,
     )
+    complete_scheduled_time(job)
     return _result(student, job, escrow, teacher, receipt)
+
