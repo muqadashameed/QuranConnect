@@ -212,6 +212,8 @@ class JsonApiClient {
           'reservation_inconsistent', 'completion_inconsistent', 'escrow_frozen',
           'escrow_refunded', 'escrow_released', 'wallet_limit', 'already_completed',
           'simulation_disabled', 'student_confirmation_required', 'lesson_not_completed', 'already_reviewed',
+          'schedule_conflict', 'time_conflict', 'outside_availability', 'stale_schedule',
+          'proposal_pending', 'invalid_time', 'availability_overlap', 'escrow_unavailable',
         }.contains(code)) {
           return code;
         }
