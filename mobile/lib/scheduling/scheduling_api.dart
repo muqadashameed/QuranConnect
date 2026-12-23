@@ -281,7 +281,7 @@ class DjangoSchedulingApi implements SchedulingApi {
     final query = _query(page, {
       if (startsAt != null) 'starts_at': startsAt.toUtc().toIso8601String(),
       if (endsAt != null) 'ends_at': endsAt.toUtc().toIso8601String(),
-      if (status != null) 'status': status,
+      'status': ?status,
     });
     final data = await _client.request('GET', '${_path}lessons/?$query',
       token: token, expectedStatus: 200);

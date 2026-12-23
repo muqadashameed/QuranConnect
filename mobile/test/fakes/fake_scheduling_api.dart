@@ -48,7 +48,7 @@ class FakeSchedulingApi implements SchedulingApi {
     requestCalls++;
     if (fetchError != null) throw fetchError!;
     final value = request;
-    return _page([if (value != null) value]);
+    return _page([?value]);
   }
 
   @override
