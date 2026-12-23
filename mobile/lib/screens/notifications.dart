@@ -15,6 +15,8 @@ class NotificationsScreen extends StatefulWidget {
     this.onConversation,
     this.onCompletion,
     this.onReview,
+    this.onSchedule,
+    this.onLessonSchedule,
   });
 
   final LearningApi api;
@@ -24,6 +26,8 @@ class NotificationsScreen extends StatefulWidget {
   final Future<void> Function(int)? onConversation;
   final Future<void> Function(int)? onCompletion;
   final Future<void> Function(int)? onReview;
+  final Future<void> Function()? onSchedule;
+  final Future<void> Function(int)? onLessonSchedule;
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -106,6 +110,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             request: request,
             onUnauthorized: widget.onUnauthorized,
             onReview: widget.onReview,
+            onSchedule: widget.onLessonSchedule,
           )),
         );
       } else if (item.type == 'verification') {
@@ -116,6 +121,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         await widget.onCompletion?.call(requestId);
       } else if (item.type == 'review' && requestId != null) {
         await widget.onReview?.call(requestId);
+      } else if (item.type == 'schedule') {
+        await widget.onSchedule?.call();
       }
     } on AuthException catch (error) {
       _handleError(error);
@@ -124,7 +131,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         setState(() => _openingId = null);
         if (_error == null && ((item.type == 'message' && item.conversationId != null) ||
             (item.type == 'completion' && item.requestId != null) ||
-            (item.type == 'review' && item.requestId != null))) {
+            (item.type == 'review' && item.requestId != null) ||
+            (item.type == 'schedule' && widget.onSchedule != null))) {
           await _load(1);
         }
       }
@@ -189,6 +197,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   for (final item in _items) ...[
                     _NotificationCard(
                       item: item,
+                      canOpenSchedule: widget.onSchedule != null,
                       opening: _openingId == item.id,
                       onTap: _busy || _openingId != null ? null : () => _open(item),
                     ),
@@ -208,10 +217,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 }
 
 class _NotificationCard extends StatelessWidget {
-  const _NotificationCard({required this.item, required this.opening, required this.onTap});
+  const _NotificationCard({required this.item, required this.opening, required this.onTap, required this.canOpenSchedule});
 
   final LearningNotification item;
-  final bool opening;
+  final bool opening, canOpenSchedule;
   final VoidCallback? onTap;
 
   @override
@@ -236,7 +245,8 @@ class _NotificationCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(item.type == 'proposal' ? Icons.assignment_outlined :
-                item.type == 'review' ? Icons.star_outline : Icons.notifications_none,
+                item.type == 'review' ? Icons.star_outline :
+                item.type == 'schedule' ? Icons.event_available : Icons.notifications_none,
                 color: quranBlue, size: 26),
               const SizedBox(width: 12),
               Expanded(
@@ -267,6 +277,9 @@ class _NotificationCard extends StatelessWidget {
                     ] else if (item.type == 'review' && item.requestId != null) ...[
                       const SizedBox(height: 8),
                       const Text('View student review', style: TextStyle(color: quranBlue, fontWeight: FontWeight.w700)),
+                    ] else if (item.type == 'schedule' && canOpenSchedule) ...[
+                      const SizedBox(height: 8),
+                      const Text('Open lesson calendar', style: TextStyle(color: quranBlue, fontWeight: FontWeight.w700)),
                     ] else if (!item.isRead) ...[
                       const SizedBox(height: 8),
                       const Text('Mark as read', style: TextStyle(color: quranBlue)),

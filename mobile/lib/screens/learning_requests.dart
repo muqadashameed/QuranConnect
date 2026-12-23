@@ -16,6 +16,7 @@ class LearningRequestsScreen extends StatefulWidget {
     required this.requiresVerification,
     required this.onUnauthorized,
     this.onReview,
+    this.onSchedule,
     this.onRecommendScholars,
   });
 
@@ -25,6 +26,7 @@ class LearningRequestsScreen extends StatefulWidget {
   final bool requiresVerification;
   final VoidCallback onUnauthorized;
   final Future<void> Function(int)? onReview;
+  final Future<void> Function(int)? onSchedule;
   final Future<void> Function(int)? onRecommendScholars;
 
   @override
@@ -98,6 +100,7 @@ class _LearningRequestsScreenState extends State<LearningRequestsScreen> {
         requiresVerification: widget.requiresVerification,
         onUnauthorized: widget.onUnauthorized,
         onReview: widget.onReview,
+        onSchedule: widget.onSchedule,
         onRecommendScholars: widget.onRecommendScholars,
       )),
     );
@@ -318,6 +321,7 @@ class LearningRequestDetailScreen extends StatefulWidget {
     required this.requiresVerification,
     required this.onUnauthorized,
     this.onReview,
+    this.onSchedule,
     this.onRecommendScholars,
   });
 
@@ -328,6 +332,7 @@ class LearningRequestDetailScreen extends StatefulWidget {
   final bool requiresVerification;
   final VoidCallback onUnauthorized;
   final Future<void> Function(int)? onReview;
+  final Future<void> Function(int)? onSchedule;
   final Future<void> Function(int)? onRecommendScholars;
 
   @override
@@ -400,6 +405,14 @@ class _LearningRequestDetailScreenState extends State<LearningRequestDetailScree
                         ),
                         const SizedBox(height: 10),
                       ],
+                      if (!widget.scholar && const {'Awarded', 'Closed'}.contains(request.status) &&
+                          widget.onSchedule != null) ...[
+                        OutlinedButton.icon(key: const Key('request-schedule'),
+                          onPressed: () => widget.onSchedule!(request.id),
+                          icon: const Icon(Icons.event_available),
+                          label: const Text('Lesson schedule')),
+                        const SizedBox(height: 10),
+                      ],
                       FilledButton.icon(
                         key: const Key('request-proposals'),
                         onPressed: () => _openProposals(request),
@@ -440,6 +453,7 @@ class _LearningRequestDetailScreenState extends State<LearningRequestDetailScree
         requiresVerification: widget.requiresVerification,
         onUnauthorized: widget.onUnauthorized,
         onReview: widget.onReview,
+        onSchedule: widget.onSchedule,
       )),
     );
     if (mounted) await _load();

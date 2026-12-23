@@ -17,6 +17,7 @@ class ProposalsScreen extends StatefulWidget {
     this.request,
     this.requiresVerification = false,
     this.onReview,
+    this.onSchedule,
   }) : assert(scholar || request != null);
 
   final LearningApi api;
@@ -26,6 +27,7 @@ class ProposalsScreen extends StatefulWidget {
   final bool requiresVerification;
   final VoidCallback onUnauthorized;
   final Future<void> Function(int)? onReview;
+  final Future<void> Function(int)? onSchedule;
 
   @override
   State<ProposalsScreen> createState() => _ProposalsScreenState();
@@ -334,6 +336,9 @@ class _ProposalsScreenState extends State<ProposalsScreen> {
                           showAccept: _canAccept(proposal),
                           onAccept: _busy || _awarding || _error != null
                               ? null : () => _accept(proposal),
+                          onSchedule: _hasCompletion(proposal) && widget.onSchedule != null &&
+                              !_busy && !_awarding && _error == null
+                              ? () => widget.onSchedule!(proposal.jobId) : null,
                           showCompletion: _hasCompletion(proposal),
                           onCompletion: _busy || _awarding || _error != null
                               ? null : () => _openCompletion(proposal),
@@ -438,6 +443,7 @@ class _ProposalCard extends StatelessWidget {
     required this.onAccept,
     required this.showCompletion,
     required this.onCompletion,
+    this.onSchedule,
   });
 
   final Proposal proposal;
@@ -446,6 +452,7 @@ class _ProposalCard extends StatelessWidget {
   final VoidCallback? onAccept;
   final bool showCompletion;
   final VoidCallback? onCompletion;
+  final VoidCallback? onSchedule;
 
   @override
   Widget build(BuildContext context) {
@@ -512,6 +519,12 @@ class _ProposalCard extends StatelessWidget {
                 label: const Text('View lesson status'),
               ),
             ),
+          ],
+          if (onSchedule != null) ...[
+            const SizedBox(height: 10),
+            SizedBox(width: double.infinity, child: OutlinedButton.icon(
+              key: ValueKey('proposal-schedule-${proposal.id}'), onPressed: onSchedule,
+              icon: const Icon(Icons.event_available), label: const Text('Lesson schedule'))),
           ],
           if (showAccept) ...[
             const SizedBox(height: 16),

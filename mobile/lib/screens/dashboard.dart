@@ -14,6 +14,8 @@ class StudentDashboard extends StatelessWidget {
     this.openAiTutor,
     this.openRecitation,
     this.openRecitationProgress,
+    this.openCalendar,
+    this.calendarDescription,
     required this.openWallet,
     required this.openModule,
   });
@@ -25,6 +27,8 @@ class StudentDashboard extends StatelessWidget {
   final VoidCallback? openRecitation;
   final VoidCallback? openRecitationProgress;
   final VoidCallback openWallet;
+  final VoidCallback? openCalendar;
+  final String? calendarDescription;
   final OpenModule openModule;
 
   @override
@@ -99,6 +103,16 @@ class StudentDashboard extends StatelessWidget {
           description: 'Manage tutoring payments and transactions.',
           onTap: openWallet,
         ),
+        if (openCalendar != null) ...[
+          const SizedBox(height: 10),
+          _FeatureTile(
+            tileKey: 'student-calendar',
+            icon: Icons.calendar_today_outlined,
+            title: 'Lesson calendar',
+            description: calendarDescription ?? 'View your upcoming lessons and arrange times.',
+            onTap: openCalendar!,
+          ),
+        ],
       ],
     );
   }
@@ -112,6 +126,8 @@ class ScholarDashboard extends StatelessWidget {
     required this.openProposals,
     required this.openProfile,
     required this.openVerification,
+    this.openCalendar,
+    this.calendarDescription,
     required this.openWallet,
     this.openReviews,
     required this.openModule,
@@ -123,6 +139,8 @@ class ScholarDashboard extends StatelessWidget {
   final VoidCallback openProfile;
   final VoidCallback openVerification;
   final VoidCallback openWallet;
+  final VoidCallback? openCalendar;
+  final String? calendarDescription;
   final VoidCallback? openReviews;
   final OpenModule openModule;
 
@@ -171,8 +189,8 @@ class ScholarDashboard extends StatelessWidget {
           tileKey: 'scholar-sessions',
           icon: Icons.calendar_today_outlined,
           title: 'Teaching sessions',
-          description: 'Review your upcoming lessons.',
-          onTap: () => openModule(
+          description: calendarDescription ?? 'Review your upcoming lessons.',
+          onTap: openCalendar ?? () => openModule(
             'Teaching sessions',
             'The mobile app does not yet retrieve lesson schedules.',
           ),

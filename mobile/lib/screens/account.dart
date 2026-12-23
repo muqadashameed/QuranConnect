@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../ai_tutor/ai_tutor_api.dart';
 import '../recitation/recitation_api.dart';
+import '../scheduling/scheduling_api.dart';
 import '../recitation/recitation_progress_api.dart';
 import '../auth/auth_api.dart';
 import '../learning/learning_api.dart';
@@ -24,6 +25,7 @@ import 'dashboard.dart';
 import 'learning_requests.dart';
 import 'proposals.dart';
 import 'notifications.dart';
+import 'scheduling.dart';
 
 /// Signed-in navigation for both student and scholar roles.
 class AccountScreen extends StatefulWidget {
@@ -40,6 +42,7 @@ class AccountScreen extends StatefulWidget {
     this.scholarApi = const DjangoScholarApi(),
     this.aiTutorApi = const DjangoAiTutorApi(),
     this.recitationApi = const DjangoRecitationApi(),
+    this.schedulingApi = const DjangoSchedulingApi(),
   });
 
   final AuthApi api;
@@ -53,6 +56,7 @@ class AccountScreen extends StatefulWidget {
   final ScholarApi scholarApi;
   final AiTutorApi aiTutorApi;
   final RecitationApi recitationApi;
+  final SchedulingApi schedulingApi;
 
   @override
   State<AccountScreen> createState() => _AccountScreenState();
@@ -71,6 +75,9 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
   int _unreadMessages = 0;
   int _messageRefreshVersion = 0;
   String _progressTimezone = 'UTC';
+  SchedulingRequest? _upcomingLesson;
+  bool _upcomingKnown = false;
+  int _scheduleRefreshVersion = 0;
 
   @override
   void initState() {
@@ -79,6 +86,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
     WidgetsBinding.instance.addObserver(this);
     _refreshNotifications();
     _refreshMessageBadge();
+    _refreshUpcomingLesson();
   }
 
   @override
@@ -92,6 +100,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
     if (state == AppLifecycleState.resumed) {
       _refreshNotifications();
       _refreshMessageBadge();
+      _refreshUpcomingLesson();
     }
   }
 
@@ -100,6 +109,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
     _leaving = true;
     _notificationRefreshVersion++;
     _messageRefreshVersion++;
+    _scheduleRefreshVersion++;
     Navigator.of(context).pushAndRemoveUntil<void>(
       MaterialPageRoute(builder: widget.signedOutBuilder),
       (_) => false,
@@ -152,6 +162,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
     if (index != _selectedTab) setState(() => _selectedTab = index);
     _refreshNotifications();
     if (index != 2) _refreshMessageBadge();
+    if (index == 0) _refreshUpcomingLesson();
   }
 
   Future<void> _refreshNotifications() async {
@@ -216,7 +227,74 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
       scholar: _account.role == 'tutor', onUnauthorized: _leave,
       onReview: _openReview,
     )));
-    if (mounted && !_leaving) await _refreshNotifications();
+    if (mounted && !_leaving) {
+      await _refreshNotifications();
+      await _refreshUpcomingLesson();
+    }
+  }
+
+  Future<void> _refreshUpcomingLesson() async {
+    if (_leaving) return;
+    final version = ++_scheduleRefreshVersion;
+    final now = DateTime.now();
+    try {
+      final result = await widget.schedulingApi.listLessons(widget.session.token,
+        startsAt: now, endsAt: now.add(const Duration(days: 90)), status: 'scheduled');
+      if (!mounted || _leaving || version != _scheduleRefreshVersion) return;
+      final upcoming = result.items.where((request) =>
+        request.status == 'Awarded' && request.schedule?.status == 'scheduled' &&
+        request.schedule!.time.endsAt.isAfter(now)).toList()
+        ..sort((a, b) => a.schedule!.time.startsAt.compareTo(b.schedule!.time.startsAt));
+      setState(() {
+        _upcomingLesson = upcoming.isEmpty ? null : upcoming.first;
+        // A filtered page may also contain old lessons with a proposed change.
+        // Do not claim there are no lessons when later pages have not loaded.
+        _upcomingKnown = upcoming.isNotEmpty || !result.hasNext;
+      });
+    } on AuthException catch (error) {
+      if (!mounted || _leaving || version != _scheduleRefreshVersion) return;
+      if (error.statusCode == 401) {
+        _leave();
+      } else {
+        setState(() { _upcomingKnown = false; _upcomingLesson = null; });
+      }
+    }
+  }
+
+  String _calendarDescription(BuildContext context) {
+    final lesson = _upcomingLesson;
+    if (lesson != null && lesson.schedule!.time.endsAt.isAfter(DateTime.now())) {
+      return '${lesson.title} · ${lessonTimeLabel(context, lesson.schedule!.time)}';
+    }
+    return _upcomingKnown && lesson == null
+        ? 'No upcoming confirmed lessons. Arrange a time.'
+        : 'View your upcoming lessons and arrange times.';
+  }
+
+  Future<void> _openCalendar({bool initialRequests = false}) async {
+    if (_leaving) return;
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => LessonCalendarScreen(
+      api: widget.schedulingApi, token: widget.session.token, scholar: _account.role == 'tutor',
+      requiresVerification: _account.requiresVerification, onUnauthorized: _leave,
+      initialRequests: initialRequests,
+    )));
+    if (mounted && !_leaving) {
+      await _refreshUpcomingLesson();
+      await _refreshNotifications();
+    }
+  }
+
+  Future<void> _openLessonSchedule(int requestId) async {
+    if (_leaving) return;
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => LessonScheduleScreen(
+      api: widget.schedulingApi, token: widget.session.token, requestId: requestId,
+      scholar: _account.role == 'tutor', requiresVerification: _account.requiresVerification,
+      onUnauthorized: _leave,
+    )));
+    if (mounted && !_leaving) {
+      await _refreshUpcomingLesson();
+      await _refreshNotifications();
+    }
   }
 
   Future<void> _openConversation(int id) async {
@@ -262,6 +340,8 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
         onConversation: _openConversation,
         onCompletion: _openCompletion,
         onReview: _openReview,
+        onSchedule: () => _openCalendar(initialRequests: true),
+        onLessonSchedule: _openLessonSchedule,
       )),
     );
     if (mounted) await _refreshNotifications();
@@ -330,6 +410,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
         scholar: true,
         onUnauthorized: _leave,
         onReview: _openReview,
+        onSchedule: _openLessonSchedule,
       )),
     );
   }
@@ -401,6 +482,7 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
         requiresVerification: _account.requiresVerification,
         onUnauthorized: _leave,
         onReview: _openReview,
+        onSchedule: _openLessonSchedule,
         onRecommendScholars: scholar ? null : (id) => _openScholars(id),
       ),
       2 => ConversationInbox(
@@ -418,6 +500,8 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
               openVerification: _openVerification,
               openWallet: _openWallet,
               openReviews: _openReceivedReviews,
+              openCalendar: () => _openCalendar(),
+              calendarDescription: _calendarDescription(context),
               openModule: _openModule,
             )
           : StudentDashboard(
@@ -427,6 +511,8 @@ class _AccountScreenState extends State<AccountScreen> with WidgetsBindingObserv
               openAiTutor: _openAiTutor,
               openRecitation: _openRecitation,
               openRecitationProgress: _openRecitationProgress,
+              openCalendar: () => _openCalendar(),
+              calendarDescription: _calendarDescription(context),
               openWallet: _openWallet,
               openModule: _openModule,
             ),

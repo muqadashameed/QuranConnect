@@ -109,6 +109,6 @@ python manage.py test apps.mobile_api --settings=config.mobile_dev_settings
 ```
 
 The concurrent confirmation test requires database row-lock support (PostgreSQL)
-and is skipped on SQLite. The Flutter calendar, availability editor and lesson
-scheduling UI are a separate phase. Multiple lessons per award, recurring
+and is skipped on SQLite. The Flutter calendar, availability editor and lesson scheduling UI are documented
+in [the mobile README](../mobile/README.md). Multiple lessons per award, recurring
 availability, automatic meeting links and push notifications are not implemented.
