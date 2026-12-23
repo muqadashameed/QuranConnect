@@ -24,7 +24,7 @@ class TestDepositSerializer(serializers.Serializer):
 # Resolve titles only through records belonging to the wallet's authenticated
 # owner. Never expose a different student's project by trusting a note alone.
 _RESERVATION = re.compile(r"Escrow reserved for request #([1-9][0-9]{0,18})")
-_RELEASE = re.compile(r"Escrow released for request #[1-9][0-9]+")
+_RELEASE = re.compile(r"Escrow released for request #[1-9][0-9]*")
 
 
 def transaction_display_notes(entries, user):
@@ -84,3 +84,4 @@ class WalletTransactionSerializer(serializers.ModelSerializer):
         model = WalletTransaction
         fields = ("id", "transaction_type", "amount", "note", "created_at")
         read_only_fields = fields
+
