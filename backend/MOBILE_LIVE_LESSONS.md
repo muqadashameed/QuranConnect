@@ -1,9 +1,9 @@
 # Mobile live lessons — backend signaling (phase 1)
 
-This is the Django half of a one-to-one native WebRTC call. It does not yet
-add a Flutter calling screen or send audio/video. The next phase must connect
-a WebRTC client (including ICE/STUN/TURN configuration) to the endpoints below.
-No paid meeting service or API key is introduced by this phase.
+This is the Django half of a one-to-one native WebRTC call. The Flutter live
+lesson screen uses these endpoints to exchange native WebRTC descriptions.
+Django does not carry audio/video media. No paid meeting service or API key is
+introduced. See mobile/README.md for client setup and live media test steps.
 
 ## Run locally
 
@@ -82,9 +82,10 @@ Joining, leaving, timing out and signaling do not mark a lesson complete,
 release escrow, or change either wallet. The existing explicit student
 confirmation and feedback workflow remains authoritative.
 
-## Next phase
+## Client integration and remaining work
 
-Flutter calling view with permissions, local/remote renderer, microphone
-and camera controls, leave/reconnect handling, real-device testing and a TURN
-relay for networks that cannot establish a direct connection. The backend
-tests exercise simulated signaling and authorization, not real media.
+The Flutter calling view implements permissions, local/remote rendering,
+microphone and camera controls, and leave/reconnect handling. Actual media
+still requires real-device tests and a TURN relay for networks that cannot
+establish a direct connection. Backend and Flutter automated tests exercise
+simulated signaling and authorization, not physical media.

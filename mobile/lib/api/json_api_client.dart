@@ -214,6 +214,9 @@ class JsonApiClient {
           'simulation_disabled', 'student_confirmation_required', 'lesson_not_completed', 'already_reviewed',
           'schedule_conflict', 'time_conflict', 'outside_availability', 'stale_schedule',
           'proposal_pending', 'invalid_time', 'availability_overlap', 'escrow_unavailable',
+          'live_upcoming', 'live_ended', 'live_not_scheduled', 'live_already_joined',
+          'live_session_expired', 'stale_live_room', 'stale_live_generation',
+          'live_peer_absent', 'live_offer_missing', 'live_signal_exists',
         }.contains(code)) {
           return code;
         }

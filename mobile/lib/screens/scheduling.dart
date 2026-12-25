@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/auth_api.dart';
+import '../live_lessons/live_lesson_api.dart';
 import '../scheduling/scheduling_api.dart';
 import '../theme.dart';
+import 'live_lesson.dart';
 
 String lessonTimeLabel(BuildContext context, LessonTimeRange time) {
   final start = time.startsAt.toLocal();
@@ -24,9 +26,11 @@ class LessonCalendarScreen extends StatefulWidget {
   const LessonCalendarScreen({
     super.key, required this.api, required this.token, required this.scholar,
     required this.onUnauthorized, this.requiresVerification = false, this.initialRequests = false,
+    this.liveApi = const DjangoLiveLessonApi(),
   });
 
   final SchedulingApi api;
+  final LiveLessonApi liveApi;
   final String token;
   final bool scholar, requiresVerification, initialRequests;
   final VoidCallback onUnauthorized;
@@ -95,7 +99,7 @@ class _LessonCalendarScreenState extends State<LessonCalendarScreen> {
     await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
       LessonScheduleScreen(api: widget.api, token: widget.token, requestId: request.id,
         scholar: widget.scholar, onUnauthorized: widget.onUnauthorized,
-        requiresVerification: widget.requiresVerification)));
+        requiresVerification: widget.requiresVerification, liveApi: widget.liveApi)));
     if (mounted) await _load(1);
   }
 
@@ -304,8 +308,10 @@ class LessonScheduleScreen extends StatefulWidget {
   const LessonScheduleScreen({
     super.key, required this.api, required this.token, required this.requestId,
     required this.scholar, required this.onUnauthorized, this.requiresVerification = false,
+    this.liveApi = const DjangoLiveLessonApi(),
   });
   final SchedulingApi api;
+  final LiveLessonApi liveApi;
   final String token;
   final int requestId;
   final bool scholar, requiresVerification;
@@ -415,6 +421,15 @@ class _LessonScheduleScreenState extends State<LessonScheduleScreen> {
     };
   }
 
+  Future<void> _openLive(SchedulingRequest request) async {
+    if (_locked) return;
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
+      LiveLessonScreen(api: widget.liveApi, token: widget.token, requestId: request.id,
+        title: request.title, otherName: request.otherParty(widget.scholar),
+        scholar: widget.scholar, onUnauthorized: widget.onUnauthorized)));
+    if (mounted) await _load();
+  }
+
   Future<void> _cancel(SchedulingRequest request) => _confirm('Cancel lesson time?',
     'Only the time reservation will be cancelled. The awarded learning request and its escrow are unchanged.',
     'Cancel time', () => widget.api.cancel(widget.token, request.id, request.revision));
@@ -469,6 +484,13 @@ class _LessonScheduleScreenState extends State<LessonScheduleScreen> {
                           Text('${schedule.durationMinutes} minutes · local time', style: const TextStyle(color: quranMuted)),
                         ]),
                       ),
+                    if (verified && active && schedule?.status == 'scheduled') ...[
+                      const SizedBox(height: 14),
+                      FilledButton.icon(key: const Key('schedule-live'),
+                        onPressed: _locked ? null : () => _openLive(request),
+                        icon: const Icon(Icons.videocam_outlined),
+                        label: Text(alreadyInProgress ? 'Join live lesson' : 'Open live lesson')),
+                    ],
                     if (pending != null) ...[
                       const SizedBox(height: 16),
                       Container(

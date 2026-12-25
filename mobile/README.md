@@ -487,3 +487,75 @@ Run `flutter analyze` and `flutter test` (or the focused
 On an emulator, use an awarded request and two accounts to check availability,
 initial proposals, confirmation, rejected and accepted reschedules, cancellation,
 calendar updates, notifications, and unchanged escrow/wallet balances.
+
+
+## Live lessons (Android / iOS)
+
+Confirmed awarded lessons now have an **Open live lesson / Join live lesson**
+button in the lesson schedule detail. The private lobby checks the authoritative
+backend status and offers **Join with audio & video** or **Join audio only**.
+Camera/microphone access is requested only when a user chooses to join.
+
+From `mobile/` (after applying backend migration 0009):
+
+```sh
+flutter pub get
+flutter analyze
+flutter test
+flutter run -d emulator-5554
+```
+
+This adds `flutter_webrtc: 1.8.0`. A full stop/rebuild is necessary to register
+the new native plugin; hot reload alone does not install it. Run
+`flutter pub get` locally to resolve and update `pubspec.lock`. Commit that
+resolved lockfile after validation. Android has camera/network/audio permissions,
+and iOS uses the camera and microphone usage strings; no foreground call is
+opened on denied permission. Flutter 3.44+ defaults to Swift Package Manager for plugin integration; test
+on a supported iOS simulator/device too.
+Package documentation: https://pub.dev/packages/flutter_webrtc/versions/1.8.0
+
+### Try a real call
+
+1. Run the Django mobile dev server as usual. Use two separate signed-in
+   instances (student and verified scholar, same awarded request and held
+   escrow). One emulator cannot host both sides at once.
+2. Confirm a short upcoming 15–30 minute slot, then wait until it begins.
+3. Both participants open the schedule detail and the live lobby, refresh if
+   needed, and choose audio only initially. Accept the microphone permission.
+4. The scholar creates an offer, the student answers, and native WebRTC
+   connection-state feedback changes the label to Connected. Verify **both**
+   participants can hear the other. Then leave/rejoin with video and verify
+   both previews/remotes, mute/unmute, camera off/on, and camera switch.
+5. Leave on one side, rejoin, check the other side reconnects, and verify
+   that leaving/backgrounding/disconnection/end of the time window stops
+   capture. A network failure or a rejected/expired heartbeat ends local media.
+6. Confirm that neither user has released escrow simply by leaving a call.
+   The existing student completion and feedback workflow applies separately.
+
+The call uses the current backend's 3-second polling lease, 20-second timeout,
+non-trickle ICE SDP exchange, and generation-based negotiation. Only the
+scholar creates an offer. The user can retry failed media negotiation without
+creating a second room. If audio-only was chosen, leave and rejoin with video
+to enable the camera; disabling camera during a video call disables the
+outgoing track, but the camera may remain initialized until leaving.
+
+### Network and production limitations
+
+Direct WebRTC is implemented; it is not a guarantee of reachability on every
+network. The development default STUN URL is
+`stun:stun.l.google.com:19302` (a third-party network discovery service that
+sees the device's network address). Override with your own STUN service using
+`--dart-define=QURANCONNECT_STUN_URL=stun:your-host:3478`, or set the value empty
+for host candidates only. There is no TURN relay or TURN credential service
+configured yet. Emulator NAT, restrictive networks and mobile data may prevent
+direct media from connecting even if both room participants are online.
+A production deployment needs HTTPS and a TURN relay with short-lived,
+server-issued credentials; never embed long-lived relay passwords in a build.
+Actual Android/iOS media requires two running clients and physical-device
+validation. Automated tests use injected fake signaling/media; they do not
+prove hardware capture or network connectivity.
+
+The timer shows server-observed signaling presence, not verified media
+attendance. The call is foreground-only; backgrounding closes it. No media
+recording is sent to Django. Run the backend `purge_live_signals` management
+command periodically to remove expired SDP and device leases.

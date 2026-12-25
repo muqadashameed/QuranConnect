@@ -3,7 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Record Quran recitation for optional wording feedback.</string>
+	<string>Record Quran recitation and speak during live lessons you choose to join.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Share your video during live Quran lessons you choose to join with video.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
