@@ -1,3 +1,5 @@
+import uuid
+
 from django.conf import settings
 from django.db import models
 
@@ -238,5 +240,51 @@ class MobileLessonSchedule(models.Model):
                                proposed_starts_at__isnull=True, proposed_ends_at__isnull=True)
                 ),
                 name="mobile_schedule_state_valid",
+            ),
+        ]
+
+
+class MobileLiveLesson(models.Model):
+    """WebRTC signaling state for one confirmed interval (not a recording)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    schedule = models.ForeignKey(
+        MobileLessonSchedule, on_delete=models.CASCADE, related_name="live_rooms",
+    )
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    generation = models.PositiveIntegerField(default=1)
+    offer = models.TextField(blank=True, default="")
+    answer = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["schedule", "starts_at", "ends_at"], name="mobile_live_interval_unique",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(ends_at__gt=models.F("starts_at"), generation__gte=1),
+                name="mobile_live_interval_valid",
+            ),
+        ]
+
+
+class MobileLiveParticipant(models.Model):
+    """Server-observed signaling presence, not proof of media or teaching."""
+
+    room = models.ForeignKey(MobileLiveLesson, on_delete=models.CASCADE, related_name="participants")
+    role = models.CharField(max_length=7, choices=[("student", "Student"), ("tutor", "Scholar")])
+    client_id = models.UUIDField(null=True, blank=True)
+    first_joined_at = models.DateTimeField(null=True, blank=True)
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+    presence_ms = models.PositiveBigIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["room", "role"], name="mobile_live_role_unique"),
+            models.CheckConstraint(
+                condition=models.Q(role__in=["student", "tutor"]),
+                name="mobile_live_role_valid",
             ),
         ]
