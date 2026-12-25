@@ -134,7 +134,9 @@ class LiveLessonController extends ChangeNotifier {
     if (previous != null && value.generation < previous.generation) return;
     // A delayed signal response must not move the liveness deadline backwards.
     if (_lastRequestStarted != null && sent < _lastRequestStarted! &&
-        previous != null && value.generation == previous.generation) return;
+        previous != null && value.generation == previous.generation) {
+      return;
+    }
     _lastRequestStarted = sent;
     _room = value;
     status = value.status;
@@ -219,7 +221,9 @@ class LiveLessonController extends ChangeNotifier {
     final room = _room;
     final capture = media;
     if (!_valid(epoch) || room == null || capture == null || !room.peerPresent ||
-        _negotiating || resetting || _failedGeneration == room.generation) return;
+        _negotiating || resetting || _failedGeneration == room.generation) {
+      return;
+    }
     if (!room.offerer && room.remoteSignal == null && !_peerReady) return;
     final generation = room.generation;
     _negotiating = true;
